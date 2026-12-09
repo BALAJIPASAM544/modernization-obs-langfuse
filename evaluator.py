@@ -200,6 +200,18 @@ def _parse_release_version(raw_version):
     return parsed
 
 
+def _policy_versions_label():
+    """Return accurate policy-version wording reflecting approval status."""
+    policy_pack = STANDARDS.get("policyPack", {})
+    enforcement = STANDARDS.get("enforcement", {})
+    advisory_only = bool(
+        enforcement.get("automatedChecksAreAdvisoryUntilApproved", False)
+        or policy_pack.get("approvalRequiredBeforeEnforcement", False)
+        or policy_pack.get("status") != "approved"
+    )
+    return "configured policy versions" if advisory_only else "configured approved versions"
+
+
 def _evaluate_version_policy(version_str, framework_key, allowed, warning_versions):
     """Evaluate a parsed release version string against allowed and warning lists."""
     if any(version_matches(entry, version_str) for entry in allowed):
@@ -216,7 +228,7 @@ def _evaluate_version_policy(version_str, framework_key, allowed, warning_versio
 
     return (
         "non_compliant",
-        f"{framework_key} {version_str} does not match configured approved versions: {allowed}",
+        f"{framework_key} {version_str} does not match {_policy_versions_label()}: {allowed}",
     )
 
 
@@ -337,19 +349,20 @@ def check_recommendation(rec):
     )
     warning_versions = version_policy.get("warningVersions", [])
     applicable_rules = get_applicable_rules(key, framework)
-    version_rule_ids = [
-        rule["id"]
+    version_rules = [
+        rule
         for rule in applicable_rules
         if rule.get("category") in {"framework_version", "runtime_version"}
-        or rule.get("validation", {}).get("type") in {"version_allowlist", "dependency_policy_check"}
+        or rule.get("validation", {}).get("type") == "version_allowlist"
     ]
+    version_rule_ids = [rule["id"] for rule in version_rules if "id" in rule]
 
     # Empty or invalid allowlist fails closed per standards.
     if not allowed or not all(is_valid_policy_entry(entry) for entry in allowed):
         return {
             "status": _get_unknown_status(framework),
             "framework": key,
-            "reason": f"No approved versions configured for {key}.",
+            "reason": f"No valid target versions configured for {key}.",
             "audit": _build_audit_metadata(key, framework, version_rule_ids),
         }
 
@@ -401,9 +414,34 @@ def check_recommendation(rec):
     final_status = version_status
     final_reason = version_reason
     violated_rule_ids = []
+    all_violations = list(violations)
 
     if version_status == "non_compliant":
-        violated_rule_ids.extend(version_rule_ids)
+        if version_rules:
+            for rule in version_rules:
+                rule_id = rule.get("id")
+                if not rule_id:
+                    continue
+                violated_rule_ids.append(rule_id)
+                all_violations.insert(0, {
+                    "ruleId": rule_id,
+                    "title": rule.get("title"),
+                    "severity": rule.get("severity", "high"),
+                    "field": "recommended",
+                    "reason": version_reason,
+                    "evidence": f"{key}=={recommended_str}",
+                    "remediation": rule.get("remediation"),
+                })
+        else:
+            violated_rule_ids.append("VERSION-ALLOWLIST")
+            all_violations.insert(0, {
+                "ruleId": "VERSION-ALLOWLIST",
+                "title": "Configured Version Allowlist",
+                "severity": "high",
+                "field": "recommended",
+                "reason": version_reason,
+                "evidence": f"{key}=={recommended_str}",
+            })
 
     if violations:
         final_status = "non_compliant"
@@ -414,10 +452,24 @@ def check_recommendation(rec):
         else:
             final_reason = f"{version_reason} Additional violation(s): {violation_summary}"
 
-    checked_rule_ids = [rule["id"] for rule in applicable_rules if "id" in rule]
+    has_code_fields = any(
+        isinstance(rec.get(field), str) and rec.get(field).strip()
+        for field in CODE_FIELDS
+    )
+    has_dependencies = isinstance(rec.get("dependencies"), list)
+    code_rule_ids = {rule_id for rule_id, _, _ in CODE_RULE_CHECKS}
+    automated_ids = set(version_rule_ids) | {"GEN-SEC-001"}
+    if has_code_fields:
+        automated_ids |= code_rule_ids
+    if has_dependencies:
+        automated_ids.add("GEN-SUPPLY-001")
+
+    applicable_rule_ids = [rule["id"] for rule in applicable_rules if "id" in rule]
+    checked_rule_ids = [rid for rid in applicable_rule_ids if rid in automated_ids]
+    manual_review_rule_ids = [rid for rid in applicable_rule_ids if rid not in automated_ids]
     evidence = (
-        [v.get("evidence") for v in violations if v.get("evidence")]
-        if violations
+        [v.get("evidence") for v in all_violations if v.get("evidence")]
+        if all_violations
         else ([f"{key}=={recommended_str}"] if final_status == "non_compliant" else None)
     )
 
@@ -426,7 +478,8 @@ def check_recommendation(rec):
         "framework": key,
         "reason": final_reason,
         "checkedRules": checked_rule_ids,
-        "violatedRules": violations,
+        "manualReviewRules": manual_review_rule_ids,
+        "violatedRules": all_violations,
         "audit": _build_audit_metadata(
             key,
             framework,
@@ -442,7 +495,7 @@ def check_recommendation(rec):
         result["initialEvaluation"] = initial_evaluation
 
     if final_status == "non_compliant":
-        severities = [v.get("severity", "high") for v in violations]
+        severities = [v.get("severity", "high") for v in all_violations]
         highest = "critical" if "critical" in severities else "high"
         result["enforcementAction"] = _enforcement_action(highest)
 

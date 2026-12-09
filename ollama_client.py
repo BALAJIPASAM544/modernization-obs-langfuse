@@ -15,6 +15,8 @@ MODEL_NAME = "qwen2.5-coder:3b"
 PROMPTS_DIR = Path(__file__).resolve().parent / "prompts"
 SYSTEM_PROMPT_FILE = "recommendation_system.txt"
 USER_PROMPT_FILE = "recommendation_user.txt"
+BASELINE_SYSTEM_PROMPT_FILE = "baseline_recommendation_system.txt"
+BASELINE_USER_PROMPT_FILE = "baseline_recommendation_user.txt"
 REQUIRED_FIELDS = (
     "component",
     "current",
@@ -58,40 +60,62 @@ def _load_prompt(filename):
     return content
 
 
-def _build_messages_and_version(component, current_version, allowed_versions):
+def _build_messages_and_version(
+    component,
+    current_version,
+    allowed_versions=None,
+    include_policy_context=True,
+):
     """Build system/user messages from external templates and a deterministic prompt version."""
-    system_prompt = _load_prompt(SYSTEM_PROMPT_FILE)
-    user_template_text = _load_prompt(USER_PROMPT_FILE)
+    sys_file = SYSTEM_PROMPT_FILE if include_policy_context else BASELINE_SYSTEM_PROMPT_FILE
+    usr_file = USER_PROMPT_FILE if include_policy_context else BASELINE_USER_PROMPT_FILE
+    system_prompt = _load_prompt(sys_file)
+    user_template_text = _load_prompt(usr_file)
     user_template = Template(user_template_text)
-    user_prompt = user_template.substitute(
-        component_json=json.dumps(component),
-        current_json=json.dumps(current_version),
-        allowed_json=json.dumps(list(allowed_versions)),
-    )
+    subs = {
+        "component_json": json.dumps(component),
+        "current_json": json.dumps(current_version),
+    }
+    if include_policy_context:
+        subs["allowed_json"] = json.dumps(list(allowed_versions))
+    user_prompt = user_template.substitute(**subs)
 
     digest = hashlib.sha256(
         f"{system_prompt}\n---\n{user_template_text}".encode("utf-8")
     ).hexdigest()[:12]
+    prefix = "local" if include_policy_context else "baseline"
     messages = [
         {"role": "system", "content": system_prompt},
         {"role": "user", "content": user_prompt},
     ]
-    return messages, f"local-{digest}"
+    return messages, f"{prefix}-{digest}"
 
 
-def _build_messages(component, current_version, allowed_versions):
+def _build_messages(
+    component,
+    current_version,
+    allowed_versions=None,
+    include_policy_context=True,
+):
     """Build system and user messages from external prompt templates."""
-    messages, _ = _build_messages_and_version(component, current_version, allowed_versions)
+    messages, _ = _build_messages_and_version(
+        component,
+        current_version,
+        allowed_versions=allowed_versions,
+        include_policy_context=include_policy_context,
+    )
     return messages
 
 
-def _validate_inputs(component, current_version, allowed_versions):
+def _validate_inputs(component, current_version, allowed_versions, include_policy_context=True):
     """Validate caller inputs before sending a prompt to Ollama."""
     if not isinstance(component, str) or not component.strip():
         raise ValueError("component must be a non-empty string.")
     if not isinstance(current_version, str) or not current_version.strip():
         raise ValueError("current_version must be a non-empty string.")
-    if not allowed_versions or not any(str(v).strip() for v in allowed_versions):
+    if include_policy_context and (
+        not allowed_versions or not any(str(v).strip() for v in allowed_versions)
+    ):
         raise ValueError("allowed_versions must contain at least one allowed version or specifier.")
 
 
@@ -240,17 +264,26 @@ def _build_metrics(
 def generate_recommendation_with_metrics(
         component,
         current_version,
-        allowed_versions,
+        allowed_versions=None,
         timeout=180,
-        max_retries=1
+        max_retries=1,
+        include_policy_context=True,
 ):
     """Generate a validated recommendation along with attempt, retry, and token metrics."""
-    _validate_inputs(component, current_version, allowed_versions)
+    _validate_inputs(
+        component,
+        current_version,
+        allowed_versions,
+        include_policy_context=include_policy_context,
+    )
     if max_retries < 0:
         raise ValueError("max_retries must be non-negative.")
 
     messages, prompt_version = _build_messages_and_version(
-        component, current_version, allowed_versions
+        component,
+        current_version,
+        allowed_versions=allowed_versions,
+        include_policy_context=include_policy_context,
     )
     initial_messages = list(messages)
 
@@ -362,9 +395,10 @@ def generate_recommendation_with_metrics(
 def generate_recommendation(
         component,
         current_version,
-        allowed_versions,
+        allowed_versions=None,
         timeout=180,
-        max_retries=1
+        max_retries=1,
+        include_policy_context=True,
 ):
     """Generate and structurally validate a version recommendation."""
     return generate_recommendation_with_metrics(
@@ -373,6 +407,7 @@ def generate_recommendation(
         allowed_versions=allowed_versions,
         timeout=timeout,
         max_retries=max_retries,
+        include_policy_context=include_policy_context,
     )["recommendation"]
 
 

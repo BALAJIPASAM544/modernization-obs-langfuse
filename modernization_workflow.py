@@ -524,6 +524,7 @@ def _execute_modernization_steps(
     component,
     current_version,
     raw_input,
+    include_policy_context=True,
 ):
     """Run validation, policy lookup, LLM recommendation, and deterministic evaluation."""
     # Step 1: Workflow initialization & input validation
@@ -689,11 +690,14 @@ def _execute_modernization_steps(
     llm_start = time.perf_counter()
     llm_latency_ms = None
     llm_metrics = None
+    evaluation_mode = "policy_guided" if include_policy_context else "unguided_baseline"
     gen_input = {
         "component": framework_key,
         "current_version": clean_version,
-        "allowed_versions": allowed_versions,
+        "include_policy_context": include_policy_context,
     }
+    if include_policy_context:
+        gen_input["allowed_versions"] = allowed_versions
     with _start_observation(
         lf,
         name="ollama-recommendation",
@@ -707,16 +711,20 @@ def _execute_modernization_steps(
                 generated = generate_recommendation_with_metrics(
                     component=framework_key,
                     current_version=clean_version,
-                    allowed_versions=allowed_versions,
+                    allowed_versions=allowed_versions if include_policy_context else None,
+                    include_policy_context=include_policy_context,
                 )
                 recommendation = generated["recommendation"]
                 llm_metrics = generated["metrics"]
             else:
-                recommendation = generate_recommendation(
-                    component=framework_key,
-                    current_version=clean_version,
-                    allowed_versions=allowed_versions,
-                )
+                rec_kwargs = {
+                    "component": framework_key,
+                    "current_version": clean_version,
+                    "allowed_versions": allowed_versions if include_policy_context else None,
+                }
+                if not include_policy_context:
+                    rec_kwargs["include_policy_context"] = False
+                recommendation = generate_recommendation(**rec_kwargs)
                 llm_metrics = {"attempts": 1, "retries": 0, "usage_details": None}
 
             if not isinstance(recommendation, dict):
@@ -724,6 +732,7 @@ def _execute_modernization_steps(
             llm_latency_ms = round((time.perf_counter() - llm_start) * 1000, 2)
             gen_meta = {
                 "latency_ms": llm_latency_ms,
+                "evaluation_mode": evaluation_mode,
                 "attempts": llm_metrics["attempts"],
                 "retries": llm_metrics["retries"],
                 "initial_recommended": recommendation.get("initial_recommended"),
@@ -860,6 +869,7 @@ def _execute_modernization_steps(
                 "latency_ms": eval_latency_ms,
                 "status": evaluation["status"],
                 "checked_rules": evaluation.get("checkedRules", []),
+                "manual_review_rules": evaluation.get("manualReviewRules", []),
                 "violated_rule_ids": violated_rule_ids,
             },
         )
@@ -885,6 +895,7 @@ def run_modernization_workflow(
     project_name=None,
     session_id=None,
     user_id=None,
+    include_policy_context=True,
 ):
     """Run the end-to-end modernization recommendation and policy evaluation workflow."""
     execution_id = uuid.uuid4().hex
@@ -895,8 +906,13 @@ def run_modernization_workflow(
     effective_session_id = _clean_optional_str(session_id) or clean_project
     clean_user = _clean_optional_str(user_id)
     governance_meta = _get_governance_metadata()
+    evaluation_mode = "policy_guided" if include_policy_context else "unguided_baseline"
 
-    raw_input = {"component": component, "current_version": current_version}
+    raw_input = {
+        "component": component,
+        "current_version": current_version,
+        "include_policy_context": include_policy_context,
+    }
     if clean_project is not None:
         raw_input["project_name"] = clean_project
 
@@ -905,6 +921,7 @@ def run_modernization_workflow(
         "framework_input": str(component),
         "current_version": str(current_version),
         "model": MODEL_NAME,
+        "evaluation_mode": evaluation_mode,
         **governance_meta,
     }
     if clean_project is not None:
@@ -912,7 +929,7 @@ def run_modernization_workflow(
 
     trace_attr_kwargs = {
         "trace_name": "modernization-workflow",
-        "tags": ["modernization-compliance", "ollama"],
+        "tags": ["modernization-compliance", "ollama", evaluation_mode],
         "metadata": trace_meta,
     }
     if effective_session_id is not None:
@@ -929,6 +946,7 @@ def run_modernization_workflow(
             metadata={
                 "workflow_execution_id": execution_id,
                 "model": MODEL_NAME,
+                "evaluation_mode": evaluation_mode,
                 **governance_meta,
                 **({"project_name": clean_project} if clean_project is not None else {}),
                 **({"session_id": effective_session_id} if effective_session_id is not None else {}),
@@ -943,6 +961,7 @@ def run_modernization_workflow(
                         component=component,
                         current_version=current_version,
                         raw_input=raw_input,
+                        include_policy_context=include_policy_context,
                     )
                 except Exception as exc:
                     result = _build_result(
@@ -1010,7 +1029,12 @@ def _summarize_project_results(results):
     return summary, project_status
 
 
-def run_project_modernization_workflow(project, session_id=None, user_id=None):
+def run_project_modernization_workflow(
+    project,
+    session_id=None,
+    user_id=None,
+    include_policy_context=True,
+):
     """Run modernization checks across all dependencies of an application/project under one Langfuse session."""
     if not isinstance(project, dict):
         return {
@@ -1028,6 +1052,7 @@ def run_project_modernization_workflow(project, session_id=None, user_id=None):
     effective_session_id = _clean_optional_str(session_id) or f"{project_name}-{uuid.uuid4().hex[:8]}"
     clean_user = _clean_optional_str(user_id)
     governance_meta = _get_governance_metadata()
+    evaluation_mode = "policy_guided" if include_policy_context else "unguided_baseline"
 
     dependencies = project.get("dependencies")
     if not isinstance(dependencies, list) or len(dependencies) == 0:
@@ -1064,6 +1089,7 @@ def run_project_modernization_workflow(project, session_id=None, user_id=None):
                 project_name=project_name,
                 session_id=effective_session_id,
                 user_id=clean_user,
+                include_policy_context=include_policy_context,
             )
         )
 
@@ -1082,10 +1108,11 @@ def run_project_modernization_workflow(project, session_id=None, user_id=None):
     summary_trace_attrs = {
         "trace_name": "project-modernization-summary",
         "session_id": effective_session_id,
-        "tags": ["modernization-compliance", "project-summary"],
+        "tags": ["modernization-compliance", "project-summary", evaluation_mode],
         "metadata": {
             "project_name": project_name,
             "project_status": project_status,
+            "evaluation_mode": evaluation_mode,
             **governance_meta,
         },
     }

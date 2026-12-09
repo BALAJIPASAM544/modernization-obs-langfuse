@@ -1,0 +1,1 @@
+Generate software modernization version recommendations from your own knowledge without organizational allowlist constraints, and return valid JSON matching the requested schema.
