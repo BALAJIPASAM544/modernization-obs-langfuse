@@ -1,0 +1,1 @@
+Generate cautious modernization recommendations. Record your unguided initial recommendation, check it against the supplied policy context, provide a compliant recommended version, and return valid JSON matching the requested schema.

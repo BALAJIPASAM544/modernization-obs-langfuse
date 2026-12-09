@@ -1,23 +1,75 @@
 import json
+import sys
+from pathlib import Path
+from string import Template
+
 import requests
 from packaging.version import InvalidVersion, Version
 
-from evaluator import version_matches
+from evaluator import check_recommendation, find_framework, version_matches
 
 OLLAMA_URL = "http://localhost:11434/api/chat"
 MODEL_NAME = "qwen2.5-coder:3b"
-REQUIRED_FIELDS = ("component", "current", "recommended", "reason")
+PROMPTS_DIR = Path(__file__).resolve().parent / "prompts"
+SYSTEM_PROMPT_FILE = "recommendation_system.txt"
+USER_PROMPT_FILE = "recommendation_user.txt"
+REQUIRED_FIELDS = (
+    "component",
+    "current",
+    "initial_recommended",
+    "matches_standards",
+    "recommended",
+    "reason",
+)
+STRING_FIELDS = (
+    "component",
+    "current",
+    "initial_recommended",
+    "recommended",
+    "reason",
+)
 RESPONSE_SCHEMA = {
     "type": "object",
     "properties": {
         "component": {"type": "string"},
         "current": {"type": "string"},
+        "initial_recommended": {"type": "string"},
+        "matches_standards": {"type": "boolean"},
         "recommended": {"type": "string"},
         "reason": {"type": "string"},
     },
     "required": list(REQUIRED_FIELDS),
     "additionalProperties": False,
 }
+
+
+def _load_prompt(filename):
+    """Load a non-empty prompt template from the prompts directory."""
+    path = PROMPTS_DIR / filename
+    if not path.is_file():
+        raise FileNotFoundError(f"Prompt file not found: {path}")
+
+    content = path.read_text(encoding="utf-8").strip()
+    if not content:
+        raise ValueError(f"Prompt file is empty: {path}")
+
+    return content
+
+
+def _build_messages(component, current_version, allowed_versions):
+    """Build system and user messages from external prompt templates."""
+    system_prompt = _load_prompt(SYSTEM_PROMPT_FILE)
+    user_template = Template(_load_prompt(USER_PROMPT_FILE))
+    user_prompt = user_template.substitute(
+        component_json=json.dumps(component),
+        current_json=json.dumps(current_version),
+        allowed_json=json.dumps(list(allowed_versions)),
+    )
+
+    return [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": user_prompt},
+    ]
 
 
 def _validate_inputs(component, current_version, allowed_versions):
@@ -58,17 +110,44 @@ def _validate_recommendation(recommendation, allowed_versions):
 
     empty = [
         field
-        for field in REQUIRED_FIELDS
+        for field in STRING_FIELDS
         if not isinstance(recommendation[field], str) or not recommendation[field].strip()
     ]
     if empty:
         raise ValueError(f"Model response fields must be non-empty strings: {', '.join(empty)}")
 
+    if not isinstance(recommendation["matches_standards"], bool):
+        raise ValueError("Model response field 'matches_standards' must be a boolean.")
+
+    initial_recommended = recommendation["initial_recommended"].strip()
+    try:
+        parsed_initial = Version(initial_recommended)
+        if parsed_initial.is_prerelease or parsed_initial.is_devrelease:
+            raise InvalidVersion("Pre-release versions are not permitted.")
+    except InvalidVersion as exc:
+        raise ValueError(
+            f"Initial recommended value is not a valid release version: {initial_recommended!r}"
+        ) from exc
+
     recommended = recommendation["recommended"].strip()
     try:
-        Version(recommended)
+        parsed_recommended = Version(recommended)
+        if parsed_recommended.is_prerelease or parsed_recommended.is_devrelease:
+            raise InvalidVersion("Pre-release versions are not permitted.")
     except InvalidVersion as exc:
-        raise ValueError(f"Recommended value is not a valid version: {recommended!r}") from exc
+        raise ValueError(
+            f"Recommended value is not a valid release version: {recommended!r}"
+        ) from exc
+
+    initial_matches = any(
+        version_matches(entry, initial_recommended) for entry in allowed_versions
+    )
+    if recommendation["matches_standards"] != initial_matches:
+        raise ValueError(
+            f"'matches_standards' was {recommendation['matches_standards']}, "
+            f"but initial_recommended {initial_recommended!r} "
+            f"{'matches' if initial_matches else 'does not match'} allowed_versions: {allowed_versions}"
+        )
 
     if not any(version_matches(entry, recommended) for entry in allowed_versions):
         raise ValueError(
@@ -117,42 +196,7 @@ def generate_recommendation(
     if max_retries < 0:
         raise ValueError("max_retries must be non-negative.")
 
-    component_json = json.dumps(component)
-    current_json = json.dumps(current_version)
-    allowed_json = json.dumps(list(allowed_versions))
-
-    prompt = f"""You are a software modernization recommendation engine.
-Framework: {component_json}
-Current Version: {current_json}
-Allowed Versions: {allowed_json}
-
-Instructions:
-1. Analyze the current version and pick a single concrete target version that satisfies Allowed Versions (for example, "4.2.0", never a range expression like ">=4.2.0").
-2. Summarize your analysis and why the chosen version satisfies Allowed Versions in the "reason" field.
-3. Do not claim that the version is officially approved beyond the policy information provided.
-4. Return a single valid JSON object only (no markdown or extra text) matching this schema:
-{{
-    "component": {component_json},
-    "current": {current_json},
-    "recommended": "single concrete version string (e.g. 4.2.0)",
-    "reason": "short explanation"
-}}"""
-
-    messages = [
-        {
-            "role": "system",
-            "content": (
-                "Generate cautious modernization recommendations. "
-                "Follow the supplied policy context, select a single concrete "
-                "version within Allowed Versions, and return valid JSON matching "
-                "the requested schema."
-            )
-        },
-        {
-            "role": "user",
-            "content": prompt
-        }
-    ]
+    messages = _build_messages(component, current_version, allowed_versions)
 
     last_error = None
     for attempt in range(max_retries + 1):
@@ -170,8 +214,9 @@ Instructions:
                 "role": "user",
                 "content": (
                     f"Your previous response was invalid ({exc}). "
-                    "Return valid JSON only with all required non-empty string fields "
-                    "and a concrete 'recommended' version within Allowed Versions."
+                    "Return valid JSON only matching the schema, with concrete version "
+                    "strings for 'initial_recommended' and 'recommended', an accurate "
+                    "'matches_standards' boolean, and 'recommended' within Allowed Versions."
                 )
             })
 
@@ -180,11 +225,50 @@ Instructions:
     ) from last_error
 
 
-if __name__ == "__main__":
-    result = generate_recommendation(
-        component="springboot",
-        current_version="2.5.0",
-        allowed_versions=[">=4.2.0,<4.3.0"]
-    )
+def resolve_allowed_versions(component):
+    """Look up the canonical framework key and allowed versions from standards.json."""
+    framework_key, framework = find_framework(component)
+    if not framework:
+        raise ValueError(f"Framework {component!r} is not defined in standards.json.")
 
+    version_policy = framework.get("versionPolicy", {})
+    allowed = (
+        version_policy.get("allowedVersions")
+        or version_policy.get("approvedVersions")
+        or []
+    )
+    if not allowed:
+        raise ValueError(f"No allowed versions configured for {framework_key!r} in standards.json.")
+
+    return framework_key, allowed
+
+
+def recommend_and_evaluate(component, current_version, timeout=180, max_retries=1):
+    """Resolve policy from standards.json, generate LLM recommendation, and evaluate it."""
+    framework_key, allowed_versions = resolve_allowed_versions(component)
+    recommendation = generate_recommendation(
+        component=framework_key,
+        current_version=current_version,
+        allowed_versions=allowed_versions,
+        timeout=timeout,
+        max_retries=max_retries,
+    )
+    evaluation = check_recommendation(recommendation)
+    return {
+        "input": {
+            "component": component,
+            "resolved_framework": framework_key,
+            "current_version": current_version,
+            "allowed_versions": allowed_versions,
+        },
+        "recommendation": recommendation,
+        "evaluation": evaluation,
+        "final_status": evaluation["status"],
+    }
+
+
+if __name__ == "__main__":
+    target_component = sys.argv[1] if len(sys.argv) > 1 else "react"
+    target_version = sys.argv[2] if len(sys.argv) > 2 else "19.3.0"
+    result = recommend_and_evaluate(target_component, target_version)
     print(json.dumps(result, indent=2))

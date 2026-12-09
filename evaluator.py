@@ -4,13 +4,44 @@ import json
 import re
 from pathlib import Path
 
-from packaging.specifiers import SpecifierSet
-from packaging.version import Version, InvalidVersion
+from packaging.specifiers import InvalidSpecifier, SpecifierSet
+from packaging.version import InvalidVersion, Version
 
+EVALUATOR_VERSION = "1.1.0"
 STANDARDS_PATH = Path(__file__).with_name("standards.json")
 
 with STANDARDS_PATH.open(encoding="utf-8") as f:
     STANDARDS = json.load(f)
+
+CODE_FIELDS = ("code", "snippet", "patch", "diff", "changes")
+SECRET_PATTERNS = (
+    re.compile(r"AKIA[0-9A-Z]{16}"),
+    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
+    re.compile(r"\bsk-[A-Za-z0-9]{20,}\b"),
+    re.compile(r"(?i)\b(api_key|secret|password|token)\s*[:=]\s*['\"][^'\"]{6,}['\"]"),
+)
+CODE_RULE_CHECKS = (
+    (
+        "REACT-002",
+        re.compile(r"dangerouslySetInnerHTML"),
+        "Code snippet uses dangerouslySetInnerHTML without verified sanitization.",
+    ),
+    (
+        "ANG-002",
+        re.compile(r"bypassSecurityTrust(?:Html|Script|Style|Url|ResourceUrl)"),
+        "Code snippet uses Angular security sanitization bypass APIs.",
+    ),
+    (
+        "NODE-002",
+        re.compile(r"shell\s*:\s*true|child_process\.exec\s*\("),
+        "Code snippet uses potentially unsafe shell command execution.",
+    ),
+    (
+        "SB-004",
+        re.compile(r"(?is)\b(?:SELECT|INSERT|UPDATE|DELETE)\b[^;\n]*['\"]\s*\+"),
+        "Code snippet appears to concatenate strings into a SQL statement.",
+    ),
+)
 
 
 def normalize_name(value):
@@ -51,20 +82,34 @@ def find_framework(component):
     requested = normalize_name(component)
 
     for key, framework in get_frameworks().items():
-        # candidates = [key]
-        # candidates.extend(framework.get("aliases", []))
         candidates = [key]
 
         display_name = framework.get("displayName")
         if display_name:
             candidates.append(display_name)
 
-            candidates.extend(framework.get("aliases", []))
+        candidates.extend(framework.get("aliases", []))
 
         if any(normalize_name(candidate) == requested for candidate in candidates):
             return key, framework
 
     return None, None
+
+
+def is_valid_policy_entry(policy_entry):
+    """Return True if policy_entry is a valid PEP 440 version or specifier."""
+    if not isinstance(policy_entry, str) or not policy_entry.strip():
+        return False
+
+    entry = policy_entry.strip()
+    try:
+        if not any(op in entry for op in ("<", ">", "=", "!", "~")):
+            Version(entry)
+        else:
+            SpecifierSet(entry)
+        return True
+    except (InvalidVersion, InvalidSpecifier):
+        return False
 
 
 def version_matches(policy_entry, version):
@@ -86,71 +131,322 @@ def version_matches(policy_entry, version):
         return False
 
 
+def get_applicable_rules(framework_key, framework):
+    """Collect globalRules applying to framework_key and framework-specific rules."""
+    rules = []
+    for rule in STANDARDS.get("globalRules", []):
+        applies_to = rule.get("appliesTo", [])
+        if not applies_to or framework_key in applies_to:
+            rules.append(rule)
+
+    rules.extend(framework.get("rules", []))
+    return rules
+
+
+def _get_unknown_status(framework=None):
+    """Determine fail-closed status for unknown frameworks/versions from standards."""
+    if isinstance(framework, dict):
+        vp_unknown = framework.get("versionPolicy", {}).get("unknownVersionResult")
+        if vp_unknown:
+            return vp_unknown
+    return STANDARDS.get("enforcement", {}).get("onUnknownPolicyOrVersion", "needs_review")
+
+
+def _build_audit_metadata(framework_key=None, framework=None, rule_ids=None, evidence=None):
+    """Build audit and governance metadata per standards['audit'] and policyPack."""
+    audit_cfg = STANDARDS.get("audit", {})
+    policy_pack = STANDARDS.get("policyPack", {})
+    enforcement = STANDARDS.get("enforcement", {})
+
+    meta = {
+        "advisoryOnly": bool(
+            enforcement.get("automatedChecksAreAdvisoryUntilApproved", False)
+            or policy_pack.get("approvalRequiredBeforeEnforcement", False)
+        )
+    }
+
+    if audit_cfg.get("recordEvaluatorVersion", True):
+        meta["evaluatorVersion"] = EVALUATOR_VERSION
+
+    if audit_cfg.get("recordPolicyPackVersion", True) and policy_pack:
+        meta["policyPack"] = {
+            "id": policy_pack.get("id"),
+            "schemaVersion": STANDARDS.get("schemaVersion"),
+            "status": policy_pack.get("status"),
+        }
+
+    if audit_cfg.get("recordRuleId", True) and rule_ids:
+        meta["ruleIds"] = list(dict.fromkeys(rule_ids))
+
+    if isinstance(framework, dict):
+        vp = framework.get("versionPolicy", {})
+        if vp.get("sourceOfTruth"):
+            meta["sourceOfTruth"] = vp["sourceOfTruth"]
+        if vp.get("lastVerified"):
+            meta["lastVerified"] = vp["lastVerified"]
+
+    if audit_cfg.get("recordEvidenceSnippet", True) and evidence:
+        meta["evidence"] = evidence
+
+    return meta
+
+
+def _parse_release_version(raw_version):
+    """Parse a version string and reject pre-release/dev versions for strict policy checks."""
+    text = str(raw_version).strip()
+    parsed = Version(text)
+    if parsed.is_prerelease or parsed.is_devrelease:
+        raise InvalidVersion(f"Pre-release or dev version is not permitted: {text}")
+    return parsed
+
+
+def _evaluate_version_policy(version_str, framework_key, allowed, warning_versions):
+    """Evaluate a parsed release version string against allowed and warning lists."""
+    if any(version_matches(entry, version_str) for entry in allowed):
+        return (
+            "compliant",
+            f"{framework_key} {version_str} matches the configured allowlist.",
+        )
+
+    if any(version_matches(entry, version_str) for entry in warning_versions):
+        return (
+            "warning",
+            f"{framework_key} {version_str} matches a policy warning range.",
+        )
+
+    return (
+        "non_compliant",
+        f"{framework_key} {version_str} does not match configured approved versions: {allowed}",
+    )
+
+
+def _check_rule_patterns(rec, applicable_rules):
+    """Run deterministic pattern checks for global and framework security/quality rules."""
+    rules_by_id = {rule["id"]: rule for rule in applicable_rules if "id" in rule}
+    violations = []
+    redact_secrets = STANDARDS.get("audit", {}).get("avoidRecordingSecretsOrSensitiveSource", True)
+
+    # Check secret patterns across code fields and reason text.
+    if "GEN-SEC-001" in rules_by_id:
+        for field in (*CODE_FIELDS, "reason"):
+            value = rec.get(field)
+            if isinstance(value, str):
+                for pattern in SECRET_PATTERNS:
+                    if pattern.search(value):
+                        rule = rules_by_id["GEN-SEC-001"]
+                        violations.append({
+                            "ruleId": "GEN-SEC-001",
+                            "title": rule.get("title"),
+                            "severity": rule.get("severity", "critical"),
+                            "field": field,
+                            "reason": "Potential hardcoded secret or credential detected.",
+                            "evidence": "[REDACTED]" if redact_secrets else field,
+                            "remediation": rule.get("remediation"),
+                        })
+                        break
+
+    # Check code-only anti-patterns when code/snippet/diff fields are supplied.
+    for field in CODE_FIELDS:
+        value = rec.get(field)
+        if not isinstance(value, str) or not value.strip():
+            continue
+        for rule_id, pattern, message in CODE_RULE_CHECKS:
+            if rule_id in rules_by_id and pattern.search(value):
+                rule = rules_by_id[rule_id]
+                violations.append({
+                    "ruleId": rule_id,
+                    "title": rule.get("title"),
+                    "severity": rule.get("severity", "high"),
+                    "field": field,
+                    "reason": message,
+                    "evidence": "[REDACTED]" if redact_secrets else f"{field} matched {rule_id}",
+                    "remediation": rule.get("remediation"),
+                })
+
+    return violations
+
+
+def _enforcement_action(severity):
+    """Map highest violation severity to standards['enforcement'] action."""
+    enforcement = STANDARDS.get("enforcement", {})
+    if severity == "critical":
+        return enforcement.get("onCriticalViolation", "flag_and_block_poc_acceptance")
+    if severity == "high":
+        return enforcement.get("onHighViolation", "flag_for_review")
+    return "flag_for_review"
+
+
 def check_recommendation(rec):
+    if not isinstance(rec, dict):
+        return {
+            "status": _get_unknown_status(),
+            "reason": "Recommendation must be a JSON object.",
+            "audit": _build_audit_metadata(),
+        }
+
     component = rec.get("component")
     recommended = rec.get("recommended")
 
     if not component or not recommended:
         return {
-            "status": "needs_review",
-            "reason": "Recommendation is missing component or recommended version."
+            "status": _get_unknown_status(),
+            "reason": "Recommendation is missing component or recommended version.",
+            "audit": _build_audit_metadata(),
         }
 
     try:
-        Version(str(recommended))
+        parsed_recommended = _parse_release_version(recommended)
     except InvalidVersion:
         return {
-            "status": "needs_review",
-            "reason": f"Invalid version format: {recommended}"
+            "status": _get_unknown_status(),
+            "reason": f"Invalid version format: {recommended}",
+            "audit": _build_audit_metadata(),
         }
+
+    version_change = None
+    if rec.get("current") is not None and str(rec.get("current")).strip():
+        try:
+            parsed_current = Version(str(rec["current"]).strip())
+            if parsed_recommended > parsed_current:
+                version_change = "upgrade"
+            elif parsed_recommended == parsed_current:
+                version_change = "same"
+            else:
+                version_change = "downgrade"
+        except InvalidVersion:
+            return {
+                "status": _get_unknown_status(),
+                "reason": f"Invalid current version format: {rec.get('current')}",
+                "audit": _build_audit_metadata(),
+            }
 
     key, framework = find_framework(component)
 
     if not framework:
         return {
-            "status": "needs_review",
-            "reason": f"{component} is not defined in the policy pack."
+            "status": _get_unknown_status(),
+            "reason": f"{component} is not defined in the policy pack.",
+            "audit": _build_audit_metadata(),
         }
 
     version_policy = framework.get("versionPolicy", {})
-
     allowed = (
         version_policy.get("allowedVersions")
         or version_policy.get("approvedVersions")
         or []
     )
     warning_versions = version_policy.get("warningVersions", [])
+    applicable_rules = get_applicable_rules(key, framework)
+    version_rule_ids = [
+        rule["id"]
+        for rule in applicable_rules
+        if rule.get("category") in {"framework_version", "runtime_version"}
+        or rule.get("validation", {}).get("type") in {"version_allowlist", "dependency_policy_check"}
+    ]
 
-    # Empty approved list means policy has not been configured.
-    if not allowed:
+    # Empty or invalid allowlist fails closed per standards.
+    if not allowed or not all(is_valid_policy_entry(entry) for entry in allowed):
         return {
-            "status": "needs_review",
+            "status": _get_unknown_status(framework),
             "framework": key,
-            "reason": f"No approved versions configured for {key}."
+            "reason": f"No approved versions configured for {key}.",
+            "audit": _build_audit_metadata(key, framework, version_rule_ids),
         }
 
-    if any(version_matches(entry, recommended) for entry in allowed):
-        return {
-            "status": "compliant",
-            "framework": key,
-            "reason": f"{key} {recommended} matches the configured allowlist."
+    recommended_str = str(recommended).strip()
+    version_status, version_reason = _evaluate_version_policy(
+        recommended_str, key, allowed, warning_versions
+    )
+
+    violations = _check_rule_patterns(rec, applicable_rules)
+
+    # Check supply-chain rule GEN-SUPPLY-001 against optional dependency lists.
+    if isinstance(rec.get("dependencies"), list):
+        for dep in rec["dependencies"]:
+            if not isinstance(dep, dict):
+                continue
+            dep_name = dep.get("name") or dep.get("component")
+            dep_ver = dep.get("version") or dep.get("recommended")
+            if dep_name and dep_ver:
+                dep_eval = check_recommendation({"component": dep_name, "recommended": dep_ver})
+                if dep_eval["status"] != "compliant":
+                    violations.append({
+                        "ruleId": "GEN-SUPPLY-001",
+                        "title": "Approved Dependencies Only",
+                        "severity": "high",
+                        "field": "dependencies",
+                        "reason": f"Dependency {dep_name} {dep_ver}: {dep_eval['reason']}",
+                        "evidence": f"{dep_name}=={dep_ver}",
+                    })
+
+    # If the LLM supplied an unguided initial_recommended version, evaluate it too for tracing.
+    initial_evaluation = None
+    if rec.get("initial_recommended") is not None and str(rec.get("initial_recommended")).strip():
+        initial_str = str(rec["initial_recommended"]).strip()
+        try:
+            _parse_release_version(initial_str)
+            init_status, init_reason = _evaluate_version_policy(
+                initial_str, key, allowed, warning_versions
+            )
+        except InvalidVersion:
+            init_status = _get_unknown_status(framework)
+            init_reason = f"Invalid initial version format: {initial_str}"
+        initial_evaluation = {
+            "version": initial_str,
+            "status": init_status,
+            "reason": init_reason,
         }
 
-    if any(version_matches(entry, recommended) for entry in warning_versions):
-        return {
-            "status": "warning",
-            "framework": key,
-            "reason": f"{key} {recommended} matches a policy warning range."
-        }
+    # Combine version policy outcome with any rule violations.
+    final_status = version_status
+    final_reason = version_reason
+    violated_rule_ids = []
 
-    return {
-        "status": "non_compliant",
+    if version_status == "non_compliant":
+        violated_rule_ids.extend(version_rule_ids)
+
+    if violations:
+        final_status = "non_compliant"
+        violated_rule_ids.extend(v["ruleId"] for v in violations)
+        violation_summary = "; ".join(f"{v['ruleId']}: {v['reason']}" for v in violations)
+        if version_status == "compliant":
+            final_reason = f"Policy rule violation(s) detected — {violation_summary}"
+        else:
+            final_reason = f"{version_reason} Additional violation(s): {violation_summary}"
+
+    checked_rule_ids = [rule["id"] for rule in applicable_rules if "id" in rule]
+    evidence = (
+        [v.get("evidence") for v in violations if v.get("evidence")]
+        if violations
+        else ([f"{key}=={recommended_str}"] if final_status == "non_compliant" else None)
+    )
+
+    result = {
+        "status": final_status,
         "framework": key,
-        "reason": (
-            f"{key} {recommended} does not match configured "
-            f"approved versions: {allowed}"
-        )
+        "reason": final_reason,
+        "checkedRules": checked_rule_ids,
+        "violatedRules": violations,
+        "audit": _build_audit_metadata(
+            key,
+            framework,
+            violated_rule_ids or version_rule_ids,
+            evidence=evidence,
+        ),
     }
+
+    if version_change is not None:
+        result["versionChange"] = version_change
+
+    if initial_evaluation is not None:
+        result["initialEvaluation"] = initial_evaluation
+
+    if final_status == "non_compliant":
+        severities = [v.get("severity", "high") for v in violations]
+        highest = "critical" if "critical" in severities else "high"
+        result["enforcementAction"] = _enforcement_action(highest)
+
+    return result
 
 
 def check_all(recommendations):
