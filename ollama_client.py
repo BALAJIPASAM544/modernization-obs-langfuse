@@ -1,12 +1,14 @@
+import hashlib
 import json
 import sys
+import time
 from pathlib import Path
 from string import Template
 
 import requests
 from packaging.version import InvalidVersion, Version
 
-from evaluator import check_recommendation, find_framework, version_matches
+from evaluator import check_recommendation, find_framework
 
 OLLAMA_URL = "http://localhost:11434/api/chat"
 MODEL_NAME = "qwen2.5-coder:3b"
@@ -56,20 +58,31 @@ def _load_prompt(filename):
     return content
 
 
-def _build_messages(component, current_version, allowed_versions):
-    """Build system and user messages from external prompt templates."""
+def _build_messages_and_version(component, current_version, allowed_versions):
+    """Build system/user messages from external templates and a deterministic prompt version."""
     system_prompt = _load_prompt(SYSTEM_PROMPT_FILE)
-    user_template = Template(_load_prompt(USER_PROMPT_FILE))
+    user_template_text = _load_prompt(USER_PROMPT_FILE)
+    user_template = Template(user_template_text)
     user_prompt = user_template.substitute(
         component_json=json.dumps(component),
         current_json=json.dumps(current_version),
         allowed_json=json.dumps(list(allowed_versions)),
     )
 
-    return [
+    digest = hashlib.sha256(
+        f"{system_prompt}\n---\n{user_template_text}".encode("utf-8")
+    ).hexdigest()[:12]
+    messages = [
         {"role": "system", "content": system_prompt},
         {"role": "user", "content": user_prompt},
     ]
+    return messages, f"local-{digest}"
+
+
+def _build_messages(component, current_version, allowed_versions):
+    """Build system and user messages from external prompt templates."""
+    messages, _ = _build_messages_and_version(component, current_version, allowed_versions)
+    return messages
 
 
 def _validate_inputs(component, current_version, allowed_versions):
@@ -125,8 +138,8 @@ def _extract_content(response):
     return content
 
 
-def _validate_recommendation(recommendation, allowed_versions):
-    """Validate model JSON structure, field types, version syntax, and policy compliance."""
+def _validate_recommendation(recommendation):
+    """Validate model JSON structure, field types, and concrete release version syntax."""
     if not isinstance(recommendation, dict):
         raise ValueError("Model response must be a JSON object.")
 
@@ -145,40 +158,16 @@ def _validate_recommendation(recommendation, allowed_versions):
     if not isinstance(recommendation["matches_standards"], bool):
         raise ValueError("Model response field 'matches_standards' must be a boolean.")
 
-    initial_recommended = recommendation["initial_recommended"].strip()
-    try:
-        parsed_initial = Version(initial_recommended)
-        if parsed_initial.is_prerelease or parsed_initial.is_devrelease:
-            raise InvalidVersion("Pre-release versions are not permitted.")
-    except InvalidVersion as exc:
-        raise ValueError(
-            f"Initial recommended value is not a valid release version: {initial_recommended!r}"
-        ) from exc
-
-    recommended = recommendation["recommended"].strip()
-    try:
-        parsed_recommended = Version(recommended)
-        if parsed_recommended.is_prerelease or parsed_recommended.is_devrelease:
-            raise InvalidVersion("Pre-release versions are not permitted.")
-    except InvalidVersion as exc:
-        raise ValueError(
-            f"Recommended value is not a valid release version: {recommended!r}"
-        ) from exc
-
-    initial_matches = any(
-        version_matches(entry, initial_recommended) for entry in allowed_versions
-    )
-    if recommendation["matches_standards"] != initial_matches:
-        raise ValueError(
-            f"'matches_standards' was {recommendation['matches_standards']}, "
-            f"but initial_recommended {initial_recommended!r} "
-            f"{'matches' if initial_matches else 'does not match'} allowed_versions: {allowed_versions}"
-        )
-
-    if not any(version_matches(entry, recommended) for entry in allowed_versions):
-        raise ValueError(
-            f"Recommended version {recommended!r} does not match allowed_versions: {allowed_versions}"
-        )
+    for field in ("initial_recommended", "recommended"):
+        raw_version = recommendation[field].strip()
+        try:
+            parsed_version = Version(raw_version)
+            if parsed_version.is_prerelease or parsed_version.is_devrelease:
+                raise InvalidVersion("Pre-release versions are not permitted.")
+        except InvalidVersion as exc:
+            raise ValueError(
+                f"Field '{field}' is not a valid concrete release version: {raw_version!r}"
+            ) from exc
 
 
 def _request_ollama_with_usage(messages, timeout):
@@ -216,8 +205,16 @@ def _request_ollama(messages, timeout):
     return content
 
 
-def _build_metrics(attempts, total_input_tokens, total_output_tokens, has_usage):
-    """Build aggregated attempt, retry, and token usage metrics."""
+def _build_metrics(
+    attempts,
+    total_input_tokens,
+    total_output_tokens,
+    has_usage,
+    prompt_version=None,
+    prompt_messages=None,
+    attempt_history=None,
+):
+    """Build aggregated attempt, retry, prompt, and token usage metrics."""
     usage_details = None
     if has_usage:
         usage_details = {
@@ -226,11 +223,18 @@ def _build_metrics(attempts, total_input_tokens, total_output_tokens, has_usage)
             "total": total_input_tokens + total_output_tokens,
         }
 
-    return {
+    metrics = {
         "attempts": attempts,
         "retries": max(0, attempts - 1),
         "usage_details": usage_details,
     }
+    if prompt_version is not None:
+        metrics["prompt_version"] = prompt_version
+    if prompt_messages is not None:
+        metrics["prompt_messages"] = prompt_messages
+    if attempt_history is not None:
+        metrics["attempt_history"] = attempt_history
+    return metrics
 
 
 def generate_recommendation_with_metrics(
@@ -245,21 +249,43 @@ def generate_recommendation_with_metrics(
     if max_retries < 0:
         raise ValueError("max_retries must be non-negative.")
 
-    messages = _build_messages(component, current_version, allowed_versions)
+    messages, prompt_version = _build_messages_and_version(
+        component, current_version, allowed_versions
+    )
+    initial_messages = list(messages)
 
     last_error = None
     attempts = 0
     total_input_tokens = 0
     total_output_tokens = 0
     has_usage = False
+    attempt_history = []
 
     for attempt in range(max_retries + 1):
         attempts += 1
+        attempt_start = time.perf_counter()
+        attempt_messages = list(messages)
         try:
             content, usage = _request_ollama_with_usage(messages, timeout=timeout)
         except Exception as exc:
+            attempt_history.append({
+                "attempt": attempts,
+                "success": False,
+                "latency_ms": round((time.perf_counter() - attempt_start) * 1000, 2),
+                "messages": attempt_messages,
+                "raw_content": None,
+                "output": None,
+                "usage_details": None,
+                "error": str(exc),
+            })
             exc.metrics = _build_metrics(
-                attempts, total_input_tokens, total_output_tokens, has_usage
+                attempts,
+                total_input_tokens,
+                total_output_tokens,
+                has_usage,
+                prompt_version=prompt_version,
+                prompt_messages=initial_messages,
+                attempt_history=attempt_history,
             )
             raise
 
@@ -270,15 +296,41 @@ def generate_recommendation_with_metrics(
 
         try:
             recommendation = json.loads(content)
-            _validate_recommendation(recommendation, allowed_versions)
+            _validate_recommendation(recommendation)
+            attempt_history.append({
+                "attempt": attempts,
+                "success": True,
+                "latency_ms": round((time.perf_counter() - attempt_start) * 1000, 2),
+                "messages": attempt_messages,
+                "raw_content": content,
+                "output": recommendation,
+                "usage_details": usage,
+                "error": None,
+            })
             return {
                 "recommendation": recommendation,
                 "metrics": _build_metrics(
-                    attempts, total_input_tokens, total_output_tokens, has_usage
+                    attempts,
+                    total_input_tokens,
+                    total_output_tokens,
+                    has_usage,
+                    prompt_version=prompt_version,
+                    prompt_messages=initial_messages,
+                    attempt_history=attempt_history,
                 ),
             }
         except (json.JSONDecodeError, ValueError) as exc:
             last_error = exc
+            attempt_history.append({
+                "attempt": attempts,
+                "success": False,
+                "latency_ms": round((time.perf_counter() - attempt_start) * 1000, 2),
+                "messages": attempt_messages,
+                "raw_content": content,
+                "output": None,
+                "usage_details": usage,
+                "error": str(exc),
+            })
             if attempt == max_retries:
                 break
             messages.append({"role": "assistant", "content": content})
@@ -286,16 +338,24 @@ def generate_recommendation_with_metrics(
                 "role": "user",
                 "content": (
                     f"Your previous response was invalid ({exc}). "
-                    "Return valid JSON only matching the schema, with concrete version "
-                    "strings for 'initial_recommended' and 'recommended', an accurate "
-                    "'matches_standards' boolean, and 'recommended' within Allowed Versions."
+                    "Return valid JSON only matching the schema, with concrete "
+                    "release version strings for 'initial_recommended' and "
+                    "'recommended' and a boolean for 'matches_standards'."
                 )
             })
 
     err = ValueError(
         f"Model failed to produce a valid recommendation after {max_retries + 1} attempt(s): {last_error}"
     )
-    err.metrics = _build_metrics(attempts, total_input_tokens, total_output_tokens, has_usage)
+    err.metrics = _build_metrics(
+        attempts,
+        total_input_tokens,
+        total_output_tokens,
+        has_usage,
+        prompt_version=prompt_version,
+        prompt_messages=initial_messages,
+        attempt_history=attempt_history,
+    )
     raise err from last_error
 
 
@@ -306,7 +366,7 @@ def generate_recommendation(
         timeout=180,
         max_retries=1
 ):
-    """Generate and validate a version recommendation within allowed_versions."""
+    """Generate and structurally validate a version recommendation."""
     return generate_recommendation_with_metrics(
         component=component,
         current_version=current_version,
