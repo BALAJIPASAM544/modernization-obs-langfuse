@@ -1,0 +1,346 @@
+
+{
+  "schemaVersion": "1.0.0",
+  "policyPack": {
+    "id": "org-modernization-baseline",
+    "name": "Organizational Modernization Standards",
+    "status": "proposed",
+    "owner": "Architecture and Engineering Governance",
+    "reviewCycle": "quarterly",
+    "approvalRequiredBeforeEnforcement": true
+  },
+  "evaluation": {
+    "mode": "deterministic-first",
+    "requireEvidenceForViolation": true,
+    "failClosedOnUnknownFrameworkVersion": true,
+    "severityLevels": [
+      "critical",
+      "high",
+      "medium",
+      "low",
+      "info"
+    ],
+    "statuses": [
+      "compliant",
+      "non_compliant",
+      "needs_review",
+      "not_applicable"
+    ]
+  },
+  "globalRules": [
+    {
+      "id": "GEN-SEC-001",
+      "title": "No Hardcoded Secrets",
+      "category": "security",
+      "severity": "critical",
+      "appliesTo": ["springboot", "react", "angular", "nodejs"],
+      "description": "Do not introduce credentials, API keys, access tokens, or private keys directly into source code.",
+      "validation": {
+        "type": "secret_scanner",
+        "automated": "partial"
+      },
+      "remediation": "Use approved secret management and environment-specific configuration."
+    },
+    {
+      "id": "GEN-SEC-002",
+      "title": "Validate Untrusted Input",
+      "category": "security",
+      "severity": "high",
+      "appliesTo": ["springboot", "react", "angular", "nodejs"],
+      "description": "Validate untrusted data at appropriate application boundaries and avoid unsafe interpretation or execution.",
+      "validation": {
+        "type": "rule_review",
+        "automated": "partial"
+      },
+      "remediation": "Use framework-supported validation and context-appropriate output encoding."
+    },
+    {
+      "id": "GEN-SUPPLY-001",
+      "title": "Approved Dependencies Only",
+      "category": "supply_chain",
+      "severity": "high",
+      "appliesTo": ["springboot", "react", "angular", "nodejs"],
+      "description": "Do not recommend unapproved, end-of-life, or known-vulnerable dependencies.",
+      "validation": {
+        "type": "dependency_policy_check",
+        "automated": "partial"
+      },
+      "remediation": "Use approved registries, dependency management, and vulnerability scanning."
+    },
+    {
+      "id": "GEN-QUAL-001",
+      "title": "Preserve Existing Behavior",
+      "category": "correctness",
+      "severity": "high",
+      "appliesTo": ["springboot", "react", "angular", "nodejs"],
+      "description": "Modernization recommendations must preserve externally observable behavior unless a requirement explicitly authorizes a change.",
+      "validation": {
+        "type": "test_and_review",
+        "automated": "partial"
+      },
+      "remediation": "Add or update unit, integration, and contract tests."
+    }
+  ],
+  "technologyStandards": {
+    "springboot": {
+      "displayName": "Spring Boot",
+      "versionPolicy": {
+        "sourceOfTruth": "https://spring.io/projects/spring-boot",
+        "lastVerified": "2026-12-08",
+        "allowedVersions": [">=4.2.0,<4.3.0"],
+        "unknownVersionResult": "needs_review"
+      },
+      "rules": [
+        {
+          "id": "SB-001",
+          "title": "Approved Spring Boot Version",
+          "category": "framework_version",
+          "severity": "high",
+          "description": "Recommendations must use a Spring Boot version present in the approved organizational version catalog.",
+          "validation": {
+            "type": "version_allowlist",
+            "field": "springBootVersion"
+          },
+          "remediation": "Select a supported version from the approved framework catalog."
+        },
+        {
+          "id": "SB-002",
+          "title": "Externalized Configuration",
+          "category": "configuration",
+          "severity": "high",
+          "description": "Environment-specific endpoints, credentials, and secrets must not be embedded in application code.",
+          "validation": {
+            "type": "configuration_review",
+            "automated": "partial"
+          },
+          "remediation": "Use approved external configuration and secret management."
+        },
+        {
+          "id": "SB-003",
+          "title": "Request Validation",
+          "category": "input_validation",
+          "severity": "high",
+          "description": "Applicable request DTOs should use server-side validation and appropriate constraint handling.",
+          "validation": {
+            "type": "rule_review",
+            "automated": "partial"
+          },
+          "remediation": "Apply appropriate validation annotations and validate requests at application boundaries."
+        },
+        {
+          "id": "SB-004",
+          "title": "Safe Database Queries",
+          "category": "database_security",
+          "severity": "critical",
+          "description": "Do not introduce SQL queries assembled using untrusted string concatenation.",
+          "validation": {
+            "type": "static_pattern_and_review",
+            "automated": "partial"
+          },
+          "remediation": "Use parameterized queries or safe framework-supported query mechanisms."
+        }
+      ]
+    },
+    "react": {
+      "displayName": "React",
+      "versionPolicy": {
+        "sourceOfTruth": "https://react.dev/versions",
+        "lastVerified": "2026-12-08",
+        "allowedVersions": [">=19.3.0,<19.4.0"],
+        "unknownVersionResult": "needs_review"
+      },
+      "rules": [
+        {
+          "id": "REACT-001",
+          "title": "Approved React Version",
+          "category": "framework_version",
+          "severity": "high",
+          "description": "Recommendations must use a React version present in the approved organizational version catalog.",
+          "validation": {
+            "type": "version_allowlist",
+            "field": "reactVersion"
+          },
+          "remediation": "Select an approved React version compatible with project dependencies."
+        },
+        {
+          "id": "REACT-002",
+          "title": "Avoid Unsafe HTML Injection",
+          "category": "web_security",
+          "severity": "critical",
+          "description": "Do not introduce dangerouslySetInnerHTML with untrusted or unsanitized content.",
+          "validation": {
+            "type": "ast_or_pattern_check",
+            "automated": "partial"
+          },
+          "remediation": "Prefer normal React rendering. Sanitize content using an approved sanitizer when HTML rendering is required."
+        },
+        {
+          "id": "REACT-003",
+          "title": "No Secrets in Client Bundles",
+          "category": "secrets",
+          "severity": "critical",
+          "description": "Server credentials, private API keys, and secrets must not be placed in client-side environment variables or bundled code.",
+          "validation": {
+            "type": "secret_scan_and_config_review",
+            "automated": "partial"
+          },
+          "remediation": "Keep secrets on the server and expose only explicitly approved public configuration."
+        },
+        {
+          "id": "REACT-004",
+          "title": "Effect Resource Cleanup",
+          "category": "correctness",
+          "severity": "medium",
+          "description": "Effects that create subscriptions, timers, or external resources should clean them up when required.",
+          "validation": {
+            "type": "code_review",
+            "automated": "partial"
+          },
+          "remediation": "Implement appropriate cleanup functions and avoid stale resource usage."
+        }
+      ]
+    },
+    "angular": {
+      "displayName": "Angular",
+      "versionPolicy": {
+        "sourceOfTruth": "https://angular.dev/reference/releases",
+        "lastVerified": "2026-12-08",
+        "allowedVersions": [">=22.0.0,<23.0.0", ">=21.0.0,<22.0.0"],
+        "unknownVersionResult": "needs_review"
+      },
+      "rules": [
+        {
+          "id": "ANG-001",
+          "title": "Approved Angular Version",
+          "category": "framework_version",
+          "severity": "high",
+          "description": "Recommendations must use an Angular version approved by the organization and compatible with project constraints.",
+          "validation": {
+            "type": "version_allowlist",
+            "field": "angularVersion"
+          },
+          "remediation": "Select a version from the approved framework catalog."
+        },
+        {
+          "id": "ANG-002",
+          "title": "Avoid Sanitization Bypass",
+          "category": "web_security",
+          "severity": "critical",
+          "description": "Do not recommend bypassing Angular security sanitization for untrusted content using trust-bypass APIs.",
+          "validation": {
+            "type": "ast_or_pattern_check",
+            "automated": "partial"
+          },
+          "remediation": "Use safe template bindings and approved sanitization practices."
+        },
+        {
+          "id": "ANG-003",
+          "title": "Validate External Data",
+          "category": "correctness",
+          "severity": "medium",
+          "description": "Use typed interfaces and appropriate runtime validation at external data boundaries. TypeScript types alone do not validate runtime input.",
+          "validation": {
+            "type": "code_review",
+            "automated": "partial"
+          },
+          "remediation": "Validate API responses and external input using suitable runtime validation."
+        },
+        {
+          "id": "ANG-004",
+          "title": "Server-Side Authorization",
+          "category": "access_control",
+          "severity": "high",
+          "description": "Client-side route guards must not be treated as the sole authorization mechanism.",
+          "validation": {
+            "type": "rule_review",
+            "automated": "partial"
+          },
+          "remediation": "Enforce authorization at the backend for protected resources and operations."
+        }
+      ]
+    },
+    "dotnet": {
+      "displayName": ".NET",
+      "aliases": ["net"],
+      "versionPolicy": {
+        "sourceOfTruth": "https://dotnet.microsoft.com/en-us/platform/support/policy/dotnet-core",
+        "lastVerified": "2026-12-08",
+        "allowedVersions": [">=11.0.0,<12.0.0", ">=10.0.0,<11.0.0"],
+        "unknownVersionResult": "needs_review"
+      }
+    },
+    "nodejs": {
+      "displayName": "Node.js",
+      "versionPolicy": {
+        "sourceOfTruth": "https://nodejs.org/en/about/previous-releases",
+        "lastVerified": "2026-12-08",
+        "allowedVersions": [">=26.0.0,<27.0.0", ">=24.0.0,<25.0.0"],
+        "unknownVersionResult": "needs_review"
+      },
+      "rules": [
+        {
+          "id": "NODE-001",
+          "title": "Approved Node.js Runtime",
+          "category": "runtime_version",
+          "severity": "high",
+          "description": "Recommendations must use a Node.js runtime approved by the organization and supported by the deployment environment.",
+          "validation": {
+            "type": "version_allowlist",
+            "field": "nodeVersion"
+          },
+          "remediation": "Select an approved and supported runtime version."
+        },
+        {
+          "id": "NODE-002",
+          "title": "Safe Command Execution",
+          "category": "injection",
+          "severity": "critical",
+          "description": "Do not introduce shell command construction using untrusted input or unsafe child-process execution patterns.",
+          "validation": {
+            "type": "ast_or_pattern_check",
+            "automated": "partial"
+          },
+          "remediation": "Prefer safe APIs and argument arrays, validate inputs, and avoid shell interpretation."
+        },
+        {
+          "id": "NODE-003",
+          "title": "Asynchronous Error Handling",
+          "category": "reliability",
+          "severity": "high",
+          "description": "Handle rejected promises and errors at appropriate boundaries rather than silently swallowing failures.",
+          "validation": {
+            "type": "test_and_code_review",
+            "automated": "partial"
+          },
+          "remediation": "Use appropriate async error handling, logging, and failure propagation."
+        },
+        {
+          "id": "NODE-004",
+          "title": "Protect Server Secrets",
+          "category": "secrets",
+          "severity": "critical",
+          "description": "Do not expose secrets in source control, client responses, logs, or error messages.",
+          "validation": {
+            "type": "secret_scan_and_review",
+            "automated": "partial"
+          },
+          "remediation": "Use server-side secret management and redact sensitive information."
+        }
+      ]
+    }
+  },
+  "enforcement": {
+    "onCriticalViolation": "flag_and_block_poc_acceptance",
+    "onHighViolation": "flag_for_review",
+    "onUnknownPolicyOrVersion": "needs_review",
+    "automatedChecksAreAdvisoryUntilApproved": true,
+    "humanApprovalRequiredForPolicyChanges": true
+  },
+  "audit": {
+    "recordRuleId": true,
+    "recordPolicyPackVersion": true,
+    "recordEvidenceSnippet": true,
+    "recordEvaluatorVersion": true,
+    "avoidRecordingSecretsOrSensitiveSource": true
+  }
+}

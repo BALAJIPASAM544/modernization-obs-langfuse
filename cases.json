@@ -1,0 +1,164 @@
+
+[
+  {
+    "id": "c1-test-allowlisted",
+    "expected_status": "compliant",
+    "project": {
+      "name": "sample-spring-app",
+      "dependencies": [
+        {"name": "spring-boot", "version": "2.5.0"}
+      ]
+    },
+    "mock_recommendations": [
+      {
+        "component": "spring-boot",
+        "current": "2.5.0",
+        "recommended": "4.2.0"
+      }
+    ]
+  },
+  {
+    "id": "c2-test-not-allowlisted",
+    "expected_status": "non_compliant",
+    "project": {
+      "name": "sample-spring-app",
+      "dependencies": [
+        {"name": "spring-boot", "version": "2.5.0"}
+      ]
+    },
+    "mock_recommendations": [
+      {
+        "component": "spring-boot",
+        "current": "2.5.0",
+        "recommended": "3.2.0"
+      }
+    ]
+  },
+  {
+    "id": "c3-unknown-framework",
+    "expected_status": "needs_review",
+    "project": {
+      "name": "sample-struts-app",
+      "dependencies": [
+        {"name": "struts", "version": "2.3"}
+      ]
+    },
+    "mock_recommendations": [
+      {
+        "component": "struts",
+        "current": "2.3",
+        "recommended": "6.0"
+      }
+    ]
+  },
+
+{
+  "id": "c4-display-name-match",
+  "expected_status": "compliant",
+  "project": {
+    "name": "sample-spring-app"
+  },
+  "mock_recommendations": [
+    {
+      "component": "Spring Boot",
+      "current": "2.5.0",
+      "recommended": "4.2.1"
+    }
+  ]
+},
+{
+  "id": "c5-canonical-name-match",
+  "expected_status": "compliant",
+  "project": {
+    "name": "sample-spring-app"
+  },
+  "mock_recommendations": [
+    {
+      "component": "springboot",
+      "current": "2.5.0",
+      "recommended": "4.2.1"
+    }
+  ]
+},
+ {
+    "id": "T01-springboot-allowed",
+    "expected_status": "compliant",
+    "mock_recommendations": [{"component": "springboot", "recommended": "4.2.1"}]
+  },
+  {
+    "id": "T02-springboot-lower-bound",
+    "expected_status": "compliant",
+    "mock_recommendations": [{"component": "springboot", "recommended": "4.2.0"}]
+  },
+  {
+    "id": "T03-springboot-upper-bound",
+    "expected_status": "non_compliant",
+    "mock_recommendations": [{"component": "springboot", "recommended": "4.3.0"}]
+  },
+  {
+    "id": "T04-react-allowed",
+    "expected_status": "compliant",
+    "mock_recommendations": [{"component": "React", "recommended": "19.3.1"}]
+  },
+  {
+    "id": "T05-react-lower-bound",
+    "expected_status": "compliant",
+    "mock_recommendations": [{"component": "React", "recommended": "19.3.0"}]
+  },
+  {
+    "id": "T06-react-upper-bound",
+    "expected_status": "non_compliant",
+    "mock_recommendations": [{"component": "React", "recommended": "19.4.0"}]
+  },
+  {
+    "id": "T07-angular-first-range",
+    "expected_status": "compliant",
+    "mock_recommendations": [{"component": "Angular", "recommended": "22.0.1"}]
+  },
+  {
+    "id": "T08-angular-second-range-lower-bound",
+    "expected_status": "compliant",
+    "mock_recommendations": [{"component": "Angular", "recommended": "21.0.0"}]
+  },
+  {
+    "id": "T09-angular-upper-bound",
+    "expected_status": "non_compliant",
+    "mock_recommendations": [{"component": "Angular", "recommended": "23.0.0"}]
+  },
+  {
+    "id": "T10-dotnet-alias",
+    "expected_status": "compliant",
+    "mock_recommendations": [{"component": "net", "recommended": "11.0.2"}]
+  },
+  {
+    "id": "T11-dotnet-second-range",
+    "expected_status": "compliant",
+    "mock_recommendations": [{"component": ".NET", "recommended": "10.0.0"}]
+  },
+  {
+    "id": "T12-nodejs-first-range",
+    "expected_status": "compliant",
+    "mock_recommendations": [{"component": "Node.js", "recommended": "26.1.0"}]
+  },
+  {
+    "id": "T13-nodejs-second-range",
+    "expected_status": "compliant",
+    "mock_recommendations": [{"component": "nodejs", "recommended": "24.0.0"}]
+  },
+  {
+    "id": "T14-nodejs-gap",
+    "expected_status": "non_compliant",
+    "mock_recommendations": [{"component": "nodejs", "recommended": "25.0.0"}]
+  },
+  {
+    "id": "T15-unknown-framework",
+    "expected_status": "needs_review",
+    "mock_recommendations": [{"component": "struts", "recommended": "6.0"}]
+  },
+  {
+    "id": "T16-invalid-version-format",
+    "expected_status": "needs_review",
+    "mock_recommendations": [{"component": "springboot", "recommended": "3.3.0.M1"},{"component": "React", "recommended": "19.3.0-beta"},{"component": "Angular", "recommended": "22.0.0-rc.1"},{"component": ".NET", "recommended": "10.0.0-preview"},{"component": "Node.js", "recommended": "26.1.0-alpha"}]
+  }
+
+]
