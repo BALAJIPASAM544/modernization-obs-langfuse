@@ -10,13 +10,21 @@ import requests
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.version import InvalidVersion, Version
 
-from evaluator import check_recommendation, find_framework
-from ollama_client import MODEL_NAME, generate_recommendation
+from evaluator import CODE_FIELDS, SECRET_PATTERNS, STANDARDS, check_recommendation, find_framework
+from ollama_client import (
+    MODEL_NAME,
+    generate_recommendation,
+    generate_recommendation_with_metrics,
+)
+
+_DEFAULT_GENERATE_RECOMMENDATION = generate_recommendation
 
 try:
     from dotenv import load_dotenv
 except ImportError:  # pragma: no cover - optional if env vars are already exported
     load_dotenv = None
+
+_DOTENV_LOADED = False
 
 try:
     from langfuse import get_client, propagate_attributes
@@ -48,9 +56,11 @@ def _is_tracing_enabled():
 
 
 def _get_langfuse_client():
-    """Load environment variables and return a Langfuse client when tracing is active."""
-    if load_dotenv is not None:
+    """Load environment variables once and return a Langfuse client when tracing is active."""
+    global _DOTENV_LOADED
+    if load_dotenv is not None and not _DOTENV_LOADED:
         load_dotenv()
+        _DOTENV_LOADED = True
 
     if get_client is None or not _is_tracing_enabled():
         return None
@@ -61,6 +71,74 @@ def _get_langfuse_client():
         return None
 
 
+def _should_redact_telemetry():
+    """Return True when policy requires redacting secrets or sensitive source."""
+    return bool(STANDARDS.get("audit", {}).get("avoidRecordingSecretsOrSensitiveSource", True))
+
+
+def _redact_string(text):
+    """Mask any hardcoded secret pattern found inside a text string."""
+    redacted = text
+    for pattern in SECRET_PATTERNS:
+        redacted = pattern.sub("[REDACTED]", redacted)
+    return redacted
+
+
+def _redact_for_telemetry(value):
+    """Return a copy of telemetry data with secrets and sensitive source fields redacted."""
+    if not _should_redact_telemetry():
+        return value
+    if isinstance(value, str):
+        return _redact_string(value)
+    if isinstance(value, list):
+        return [_redact_for_telemetry(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(_redact_for_telemetry(item) for item in value)
+    if isinstance(value, dict):
+        redacted = {}
+        for key, item in value.items():
+            if key in CODE_FIELDS and isinstance(item, str) and item.strip():
+                redacted[key] = "[REDACTED]"
+            else:
+                redacted[key] = _redact_for_telemetry(item)
+        return redacted
+    return value
+
+
+def _redact_kwargs(kwargs, keys):
+    """Redact selected keyword arguments before passing them to Langfuse."""
+    sanitized = dict(kwargs)
+    for key in keys:
+        if key in sanitized and sanitized[key] is not None:
+            sanitized[key] = _redact_for_telemetry(sanitized[key])
+    return sanitized
+
+
+@contextmanager
+def _safe_telemetry_context(cm_factory, fallback=None):
+    """Enter and exit a telemetry context manager without breaking workflow execution."""
+    cm = None
+    resource = fallback
+    try:
+        cm = cm_factory()
+        resource = cm.__enter__()
+    except Exception:
+        yield fallback
+        return
+
+    exc_info = (None, None, None)
+    try:
+        yield resource
+    except BaseException as exc:
+        exc_info = (type(exc), exc, exc.__traceback__)
+        raise
+    finally:
+        try:
+            cm.__exit__(*exc_info)
+        except Exception:
+            pass
+
+
 @contextmanager
 def _start_observation(lf, **kwargs):
     """Open a Langfuse observation or yield a no-op span when tracing is inactive."""
@@ -68,7 +146,11 @@ def _start_observation(lf, **kwargs):
         yield _NoOpObservation()
         return
 
-    with lf.start_as_current_observation(**kwargs) as span:
+    sanitized_kwargs = _redact_kwargs(kwargs, ("input", "output", "metadata", "status_message"))
+    with _safe_telemetry_context(
+        lambda: lf.start_as_current_observation(**sanitized_kwargs),
+        fallback=_NoOpObservation(),
+    ) as span:
         yield span
 
 
@@ -79,14 +161,16 @@ def _trace_attributes(lf, **kwargs):
         yield
         return
 
-    with propagate_attributes(**kwargs):
+    sanitized_kwargs = _redact_kwargs(kwargs, ("metadata", "user_id", "session_id"))
+    with _safe_telemetry_context(lambda: propagate_attributes(**sanitized_kwargs)):
         yield
 
 
 def _safe_update(span, **kwargs):
     """Update a Langfuse observation without letting telemetry failures break the workflow."""
     try:
-        span.update(**kwargs)
+        sanitized_kwargs = _redact_kwargs(kwargs, ("input", "output", "metadata", "status_message"))
+        span.update(**sanitized_kwargs)
     except Exception:
         pass
 
@@ -94,7 +178,8 @@ def _safe_update(span, **kwargs):
 def _safe_score_trace(span, **kwargs):
     """Record a Langfuse trace score without overriding or failing workflow execution."""
     try:
-        span.score_trace(**kwargs)
+        sanitized_kwargs = _redact_kwargs(kwargs, ("comment", "metadata"))
+        span.score_trace(**sanitized_kwargs)
     except Exception:
         pass
 
@@ -136,10 +221,22 @@ def _extract_allowed_versions(framework):
         or version_policy.get("approvedVersions")
         or []
     )
-    if not isinstance(raw_allowed, list):
+    if not isinstance(raw_allowed, list) or not raw_allowed:
         return []
 
-    return [entry.strip() for entry in raw_allowed if _is_valid_version_entry(entry)]
+    if not all(_is_valid_version_entry(entry) for entry in raw_allowed):
+        return []
+
+    return [entry.strip() for entry in raw_allowed]
+
+
+def _get_unknown_policy_status(framework=None):
+    """Read fail-closed status for unknown frameworks or policies from standards.json."""
+    if isinstance(framework, dict):
+        vp_unknown = framework.get("versionPolicy", {}).get("unknownVersionResult")
+        if vp_unknown:
+            return vp_unknown
+    return STANDARDS.get("enforcement", {}).get("onUnknownPolicyOrVersion", "needs_review")
 
 
 def _build_result(
@@ -169,9 +266,9 @@ def _build_result(
 def _classify_generation_error(exc):
     """Map exceptions from ollama_client into clear technical error categories."""
     cause = exc.__cause__
-    if isinstance(cause, requests.Timeout):
+    if isinstance(exc, requests.Timeout) or isinstance(cause, requests.Timeout):
         return "model_timeout", f"Ollama request timed out: {exc}"
-    if isinstance(cause, requests.ConnectionError):
+    if isinstance(exc, requests.ConnectionError) or isinstance(cause, requests.ConnectionError):
         return "ollama_unavailable", f"Ollama service is unavailable: {exc}"
     if isinstance(exc, json.JSONDecodeError) or isinstance(cause, json.JSONDecodeError):
         return "invalid_model_json", f"Model returned invalid JSON: {exc}"
@@ -218,7 +315,15 @@ def _record_policy_scores(root_span, evaluation):
         )
 
 
-def _finalize_result(root_span, lf, result, total_start, llm_latency_ms=None, eval_latency_ms=None):
+def _finalize_result(
+    root_span,
+    lf,
+    result,
+    total_start,
+    llm_latency_ms=None,
+    eval_latency_ms=None,
+    llm_metrics=None,
+):
     """Record the final-workflow-result span, update the root trace, and return result."""
     total_latency_ms = round((time.perf_counter() - total_start) * 1000, 2)
     latency_metadata = {"total_latency_ms": total_latency_ms}
@@ -226,6 +331,18 @@ def _finalize_result(root_span, lf, result, total_start, llm_latency_ms=None, ev
         latency_metadata["llm_latency_ms"] = llm_latency_ms
     if eval_latency_ms is not None:
         latency_metadata["evaluation_latency_ms"] = eval_latency_ms
+
+    llm_summary_meta = {}
+    if isinstance(llm_metrics, dict):
+        if "attempts" in llm_metrics:
+            llm_summary_meta["llm_attempts"] = llm_metrics["attempts"]
+        if "retries" in llm_metrics:
+            llm_summary_meta["llm_retries"] = llm_metrics["retries"]
+        usage = llm_metrics.get("usage_details")
+        if isinstance(usage, dict):
+            llm_summary_meta["llm_input_tokens"] = usage.get("input")
+            llm_summary_meta["llm_output_tokens"] = usage.get("output")
+            llm_summary_meta["llm_total_tokens"] = usage.get("total")
 
     is_error = result["status"] == "error"
     level = "ERROR" if is_error else ("WARNING" if result["status"] != "compliant" else "DEFAULT")
@@ -244,7 +361,7 @@ def _finalize_result(root_span, lf, result, total_start, llm_latency_ms=None, ev
             output=result,
             level=level,
             status_message=status_message,
-            metadata={**latency_metadata, "status": result["status"]},
+            metadata={**latency_metadata, **llm_summary_meta, "status": result["status"]},
         )
 
     if is_error:
@@ -258,6 +375,15 @@ def _finalize_result(root_span, lf, result, total_start, llm_latency_ms=None, ev
     elif isinstance(result.get("evaluation"), dict):
         _record_policy_scores(root_span, result["evaluation"])
 
+    if isinstance(llm_metrics, dict) and "retries" in llm_metrics:
+        _safe_score_trace(
+            root_span,
+            name="llm_retries",
+            value=llm_metrics["retries"],
+            data_type="NUMERIC",
+            comment=f"Attempts: {llm_metrics.get('attempts')}",
+        )
+
     _safe_update(
         root_span,
         output=result,
@@ -270,6 +396,7 @@ def _finalize_result(root_span, lf, result, total_start, llm_latency_ms=None, ev
             "model": MODEL_NAME,
             **({"error_type": result["error_type"], "error": result["error"]} if is_error else {}),
             **latency_metadata,
+            **llm_summary_meta,
         },
     )
     return result
@@ -389,24 +516,26 @@ def run_modernization_workflow(component, current_version):
                         return _finalize_result(root_span, lf, result, total_start)
 
                     if not framework:
+                        unknown_status = _get_unknown_policy_status()
                         reason = f"{clean_component} is not defined in the policy pack."
                         _safe_update(
                             policy_span,
                             level="WARNING",
                             status_message=reason,
-                            output={"resolved": False, "status": "needs_review", "reason": reason},
+                            output={"resolved": False, "status": unknown_status, "reason": reason},
                         )
                         result = _build_result(
                             framework=clean_component,
                             current_version=clean_version,
                             recommendation=None,
-                            evaluation={"status": "needs_review", "reason": reason},
-                            status="needs_review",
+                            evaluation={"status": unknown_status, "reason": reason},
+                            status=unknown_status,
                         )
                         return _finalize_result(root_span, lf, result, total_start)
 
                     allowed_versions = _extract_allowed_versions(framework)
                     if not allowed_versions:
+                        unknown_status = _get_unknown_policy_status(framework)
                         reason = f"No valid allowed version ranges configured for {framework_key}."
                         _safe_update(
                             policy_span,
@@ -416,7 +545,7 @@ def run_modernization_workflow(component, current_version):
                                 "resolved": True,
                                 "framework": framework_key,
                                 "allowed_versions": [],
-                                "status": "needs_review",
+                                "status": unknown_status,
                                 "reason": reason,
                             },
                         )
@@ -425,11 +554,11 @@ def run_modernization_workflow(component, current_version):
                             current_version=clean_version,
                             recommendation=None,
                             evaluation={
-                                "status": "needs_review",
+                                "status": unknown_status,
                                 "framework": framework_key,
                                 "reason": reason,
                             },
-                            status="needs_review",
+                            status=unknown_status,
                         )
                         return _finalize_result(root_span, lf, result, total_start)
 
@@ -445,6 +574,7 @@ def run_modernization_workflow(component, current_version):
                 # Step 6: LLM recommendation generation (Ollama)
                 llm_start = time.perf_counter()
                 llm_latency_ms = None
+                llm_metrics = None
                 with _start_observation(
                     lf,
                     name="ollama-recommendation",
@@ -458,31 +588,55 @@ def run_modernization_workflow(component, current_version):
                     },
                 ) as gen_span:
                     try:
-                        recommendation = generate_recommendation(
-                            component=framework_key,
-                            current_version=clean_version,
-                            allowed_versions=allowed_versions,
-                        )
+                        if generate_recommendation is _DEFAULT_GENERATE_RECOMMENDATION:
+                            generated = generate_recommendation_with_metrics(
+                                component=framework_key,
+                                current_version=clean_version,
+                                allowed_versions=allowed_versions,
+                            )
+                            recommendation = generated["recommendation"]
+                            llm_metrics = generated["metrics"]
+                        else:
+                            recommendation = generate_recommendation(
+                                component=framework_key,
+                                current_version=clean_version,
+                                allowed_versions=allowed_versions,
+                            )
+                            llm_metrics = {"attempts": 1, "retries": 0, "usage_details": None}
+
+                        if not isinstance(recommendation, dict):
+                            raise ValueError("Model response must be a JSON object.")
                         llm_latency_ms = round((time.perf_counter() - llm_start) * 1000, 2)
-                        _safe_update(
-                            gen_span,
-                            output=recommendation,
-                            metadata={
+                        gen_update = {
+                            "output": recommendation,
+                            "metadata": {
                                 "latency_ms": llm_latency_ms,
+                                "attempts": llm_metrics["attempts"],
+                                "retries": llm_metrics["retries"],
                                 "initial_recommended": recommendation.get("initial_recommended"),
                                 "matches_standards": recommendation.get("matches_standards"),
                             },
-                        )
+                        }
+                        if llm_metrics.get("usage_details") is not None:
+                            gen_update["usage_details"] = llm_metrics["usage_details"]
+                        _safe_update(gen_span, **gen_update)
                     except Exception as exc:
                         llm_latency_ms = round((time.perf_counter() - llm_start) * 1000, 2)
+                        llm_metrics = getattr(exc, "metrics", None)
                         error_type, error_message = _classify_generation_error(exc)
-                        _safe_update(
-                            gen_span,
-                            level="ERROR",
-                            status_message=error_message,
-                            output={"error_type": error_type, "error": error_message},
-                            metadata={"latency_ms": llm_latency_ms, "error_type": error_type},
-                        )
+                        gen_err_meta = {"latency_ms": llm_latency_ms, "error_type": error_type}
+                        if isinstance(llm_metrics, dict):
+                            gen_err_meta["attempts"] = llm_metrics.get("attempts")
+                            gen_err_meta["retries"] = llm_metrics.get("retries")
+                        gen_err_update = {
+                            "level": "ERROR",
+                            "status_message": error_message,
+                            "output": {"error_type": error_type, "error": error_message},
+                            "metadata": gen_err_meta,
+                        }
+                        if isinstance(llm_metrics, dict) and llm_metrics.get("usage_details") is not None:
+                            gen_err_update["usage_details"] = llm_metrics["usage_details"]
+                        _safe_update(gen_span, **gen_err_update)
                         result = _build_result(
                             framework=framework_key,
                             current_version=clean_version,
@@ -493,7 +647,12 @@ def run_modernization_workflow(component, current_version):
                             error=error_message,
                         )
                         return _finalize_result(
-                            root_span, lf, result, total_start, llm_latency_ms=llm_latency_ms
+                            root_span,
+                            lf,
+                            result,
+                            total_start,
+                            llm_latency_ms=llm_latency_ms,
+                            llm_metrics=llm_metrics,
                         )
 
                 # Step 7: Deterministic policy evaluation (final authority)
@@ -534,6 +693,7 @@ def run_modernization_workflow(component, current_version):
                             total_start,
                             llm_latency_ms=llm_latency_ms,
                             eval_latency_ms=eval_latency_ms,
+                            llm_metrics=llm_metrics,
                         )
 
                     if not isinstance(evaluation, dict) or not isinstance(evaluation.get("status"), str):
@@ -561,9 +721,16 @@ def run_modernization_workflow(component, current_version):
                             total_start,
                             llm_latency_ms=llm_latency_ms,
                             eval_latency_ms=eval_latency_ms,
+                            llm_metrics=llm_metrics,
                         )
 
                     eval_level = "DEFAULT" if evaluation["status"] == "compliant" else "WARNING"
+                    violated_rules = evaluation.get("violatedRules")
+                    violated_rule_ids = [
+                        v.get("ruleId")
+                        for v in violated_rules
+                        if isinstance(v, dict)
+                    ] if isinstance(violated_rules, list) else []
                     _safe_update(
                         eval_span,
                         output=evaluation,
@@ -573,9 +740,7 @@ def run_modernization_workflow(component, current_version):
                             "latency_ms": eval_latency_ms,
                             "status": evaluation["status"],
                             "checked_rules": evaluation.get("checkedRules", []),
-                            "violated_rule_ids": [
-                                v.get("ruleId") for v in evaluation.get("violatedRules", [])
-                            ],
+                            "violated_rule_ids": violated_rule_ids,
                         },
                     )
 
@@ -594,7 +759,18 @@ def run_modernization_workflow(component, current_version):
                     total_start,
                     llm_latency_ms=llm_latency_ms,
                     eval_latency_ms=eval_latency_ms,
+                    llm_metrics=llm_metrics,
                 )
+    except Exception as exc:
+        return _build_result(
+            framework=component.strip() if isinstance(component, str) else component,
+            current_version=current_version.strip() if isinstance(current_version, str) else current_version,
+            recommendation=None,
+            evaluation=None,
+            status="error",
+            error_type="workflow_error",
+            error=f"Unexpected workflow failure: {exc}",
+        )
     finally:
         _safe_flush(lf)
 

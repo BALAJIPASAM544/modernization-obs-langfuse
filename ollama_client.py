@@ -82,8 +82,28 @@ def _validate_inputs(component, current_version, allowed_versions):
         raise ValueError("allowed_versions must contain at least one allowed version or specifier.")
 
 
-def _extract_content(response):
-    """Parse the Ollama HTTP JSON response and return the assistant message content."""
+def _extract_usage(response_data):
+    """Extract Langfuse-compatible token usage from an Ollama /api/chat response."""
+    prompt_tokens = response_data.get("prompt_eval_count")
+    completion_tokens = response_data.get("eval_count")
+
+    has_prompt = isinstance(prompt_tokens, int) and not isinstance(prompt_tokens, bool) and prompt_tokens >= 0
+    has_completion = isinstance(completion_tokens, int) and not isinstance(completion_tokens, bool) and completion_tokens >= 0
+
+    if not has_prompt and not has_completion:
+        return None
+
+    input_count = prompt_tokens if has_prompt else 0
+    output_count = completion_tokens if has_completion else 0
+    return {
+        "input": input_count,
+        "output": output_count,
+        "total": input_count + output_count,
+    }
+
+
+def _extract_content_and_usage(response):
+    """Parse the Ollama HTTP JSON response and return (content, usage_details)."""
     try:
         response_data = response.json()
     except ValueError as exc:
@@ -96,7 +116,13 @@ def _extract_content(response):
     if not isinstance(message, dict) or not isinstance(message.get("content"), str):
         raise ValueError("Ollama response is missing message.content.")
 
-    return message["content"]
+    return message["content"], _extract_usage(response_data)
+
+
+def _extract_content(response):
+    """Parse the Ollama HTTP JSON response and return the assistant message content."""
+    content, _ = _extract_content_and_usage(response)
+    return content
 
 
 def _validate_recommendation(recommendation, allowed_versions):
@@ -155,8 +181,8 @@ def _validate_recommendation(recommendation, allowed_versions):
         )
 
 
-def _request_ollama(messages, timeout):
-    """Send a chat request to Ollama and return the raw assistant content string."""
+def _request_ollama_with_usage(messages, timeout):
+    """Send a chat request to Ollama and return (content, usage_details)."""
     payload = {
         "model": MODEL_NAME,
         "messages": messages,
@@ -181,17 +207,40 @@ def _request_ollama(messages, timeout):
     except requests.RequestException as exc:
         raise RuntimeError(f"Failed to communicate with Ollama at {OLLAMA_URL}: {exc}") from exc
 
-    return _extract_content(response)
+    return _extract_content_and_usage(response)
 
 
-def generate_recommendation(
+def _request_ollama(messages, timeout):
+    """Send a chat request to Ollama and return the raw assistant content string."""
+    content, _ = _request_ollama_with_usage(messages, timeout=timeout)
+    return content
+
+
+def _build_metrics(attempts, total_input_tokens, total_output_tokens, has_usage):
+    """Build aggregated attempt, retry, and token usage metrics."""
+    usage_details = None
+    if has_usage:
+        usage_details = {
+            "input": total_input_tokens,
+            "output": total_output_tokens,
+            "total": total_input_tokens + total_output_tokens,
+        }
+
+    return {
+        "attempts": attempts,
+        "retries": max(0, attempts - 1),
+        "usage_details": usage_details,
+    }
+
+
+def generate_recommendation_with_metrics(
         component,
         current_version,
         allowed_versions,
         timeout=180,
         max_retries=1
 ):
-    """Generate and validate a version recommendation within allowed_versions."""
+    """Generate a validated recommendation along with attempt, retry, and token metrics."""
     _validate_inputs(component, current_version, allowed_versions)
     if max_retries < 0:
         raise ValueError("max_retries must be non-negative.")
@@ -199,12 +248,35 @@ def generate_recommendation(
     messages = _build_messages(component, current_version, allowed_versions)
 
     last_error = None
+    attempts = 0
+    total_input_tokens = 0
+    total_output_tokens = 0
+    has_usage = False
+
     for attempt in range(max_retries + 1):
-        content = _request_ollama(messages, timeout=timeout)
+        attempts += 1
+        try:
+            content, usage = _request_ollama_with_usage(messages, timeout=timeout)
+        except Exception as exc:
+            exc.metrics = _build_metrics(
+                attempts, total_input_tokens, total_output_tokens, has_usage
+            )
+            raise
+
+        if usage is not None:
+            has_usage = True
+            total_input_tokens += usage["input"]
+            total_output_tokens += usage["output"]
+
         try:
             recommendation = json.loads(content)
             _validate_recommendation(recommendation, allowed_versions)
-            return recommendation
+            return {
+                "recommendation": recommendation,
+                "metrics": _build_metrics(
+                    attempts, total_input_tokens, total_output_tokens, has_usage
+                ),
+            }
         except (json.JSONDecodeError, ValueError) as exc:
             last_error = exc
             if attempt == max_retries:
@@ -220,9 +292,28 @@ def generate_recommendation(
                 )
             })
 
-    raise ValueError(
+    err = ValueError(
         f"Model failed to produce a valid recommendation after {max_retries + 1} attempt(s): {last_error}"
-    ) from last_error
+    )
+    err.metrics = _build_metrics(attempts, total_input_tokens, total_output_tokens, has_usage)
+    raise err from last_error
+
+
+def generate_recommendation(
+        component,
+        current_version,
+        allowed_versions,
+        timeout=180,
+        max_retries=1
+):
+    """Generate and validate a version recommendation within allowed_versions."""
+    return generate_recommendation_with_metrics(
+        component=component,
+        current_version=current_version,
+        allowed_versions=allowed_versions,
+        timeout=timeout,
+        max_retries=max_retries,
+    )["recommendation"]
 
 
 def resolve_allowed_versions(component):
