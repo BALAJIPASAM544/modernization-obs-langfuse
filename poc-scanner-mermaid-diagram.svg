@@ -1,0 +1,190 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1223.5049166666665 2306.5260000000003" width="1223.5049166666665" height="2306.5260000000003" style="--bg:#18181B;--fg:#F4F4F5;--line:#71717A;--muted:#A1A1AA;--surface:#27272A;--border:#3F3F46;background:var(--bg)">
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap');
+  text { font-family: 'Inter', system-ui, sans-serif; }
+  svg {
+    /* Derived from --bg and --fg (overridable via --line, --accent, etc.) */
+    --_text:          var(--fg);
+    --_text-sec:      var(--muted, color-mix(in srgb, var(--fg) 60%, var(--bg)));
+    --_text-muted:    var(--muted, color-mix(in srgb, var(--fg) 40%, var(--bg)));
+    --_text-faint:    color-mix(in srgb, var(--fg) 25%, var(--bg));
+    --_line:          var(--line, color-mix(in srgb, var(--fg) 50%, var(--bg)));
+    --_arrow:         var(--accent, color-mix(in srgb, var(--fg) 85%, var(--bg)));
+    --_node-fill:     var(--surface, color-mix(in srgb, var(--fg) 3%, var(--bg)));
+    --_node-stroke:   var(--border, color-mix(in srgb, var(--fg) 20%, var(--bg)));
+    --_group-fill:    var(--bg);
+    --_group-hdr:     color-mix(in srgb, var(--fg) 5%, var(--bg));
+    --_inner-stroke:  color-mix(in srgb, var(--fg) 12%, var(--bg));
+    --_key-badge:     color-mix(in srgb, var(--fg) 10%, var(--bg));
+  }
+</style>
+<defs>
+  <marker id="arrowhead" markerWidth="8" markerHeight="5" refX="7" refY="2.5" orient="auto">
+    <polygon points="0 0, 8 2.5, 0 5" fill="var(--_arrow)" stroke="var(--_arrow)" stroke-width="0.75" stroke-linejoin="round" />
+  </marker>
+  <marker id="arrowhead-start" markerWidth="8" markerHeight="5" refX="1" refY="2.5" orient="auto-start-reverse">
+    <polygon points="8 0, 0 2.5, 8 5" fill="var(--_arrow)" stroke="var(--_arrow)" stroke-width="0.75" stroke-linejoin="round" />
+  </marker>
+</defs>
+<polyline class="edge" data-from="U" data-to="M" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="488.9033333333332,76.9 488.9033333333332,124.9" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="M" data-to="EV" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-label="--mode mock" points="457.0400833333332,220.48975000000002 457.0400833333332,417.55300000000005 232.22833333333318,417.55300000000005 232.22833333333324,497.85300000000007" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="M" data-to="WF" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-label="--component + --version" points="488.9033333333332,252.353 488.9033333333332,485.85300000000007 546.8666666666666,485.85300000000007 546.8666666666666,497.85300000000007" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="M" data-to="RS" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-label="--repo (Local Path or Git URL)" points="520.7665833333332,220.48975000000002 520.7665833333332,264.353 722.5533333333333,264.353 722.5533333333332,344.653" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="RS" data-to="WF" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-label="Extracts pom.xml, package.json, Dockerfile, gradle, csproj" points="722.5533333333332,381.553 722.5533333333333,485.85300000000007 664.5899999999999,485.85300000000007 664.5899999999999,497.85300000000007" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="WF" data-to="POL" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="546.8666666666666,534.753 546.8666666666666,570.753 378.7224166666665,570.753 378.7224166666665,582.753" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="POL" data-to="NR1" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-label="No (Unmapped)" points="337.8437499999999,787.1463333333334 337.8437499999999,1123.9199999999998 162.8624999999999,1123.9199999999998 162.86249999999995,1709.1259999999997" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="POL" data-to="MODE" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-label="Yes" points="419.6010833333332,787.1463333333334 419.6010833333332,840.025 547.0379166666667,840.025 547.0379166666665,920.3249999999999" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="MODE" data-to="LLM1" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-label="Policy-Guided" points="530.4887499999999,1003.0708333333332 530.4887499999999,1055.62 452.8571666666665,1055.62 452.85716666666656,1135.9199999999998" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="MODE" data-to="LLM2" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-label="Unguided Baseline" points="563.5870833333332,1003.0708333333332 563.5870833333332,1055.62 794.0131666666664,1055.62 794.0131666666664,1135.9199999999998" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="LLM1" data-to="VAL" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="452.85716666666656,1172.82 452.85716666666656,1196.82 573.3434166666666,1196.82 573.3434166666666,1220.82" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="LLM2" data-to="VAL" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="794.0131666666664,1172.82 794.0131666666664,1196.82 573.3434166666666,1196.82 573.3434166666666,1220.82" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="VAL" data-to="ERR" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-label="No / Timeout" points="530.4887499999999,1435.0933333333332 530.4887499999999,1782.0259999999998 321.3109166666665,1782.0259999999998 321.31091666666646,1862.3259999999998" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="VAL" data-to="EV2" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-label="Yes" points="616.1980833333332,1435.0933333333332 616.1980833333332,1513.9479999999999 721.6524166666663,1513.9479999999999 721.6524166666663,1594.2479999999998" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="EV2" data-to="DEC" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="721.6524166666663,1631.148 721.6524166666663,1679.148" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="DEC" data-to="OK" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-label="Yes" points="666.6329166666665,1844.2065 666.6329166666665,1935.2259999999999 401.82141666666655,1935.2259999999999 401.82141666666655,2027.5259999999998" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="DEC" data-to="NC" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-label="No" points="721.6524166666663,1899.2259999999999 721.6524166666663,1935.2259999999999 689.2549166666665,1935.2259999999999 689.2549166666665,2027.5259999999998" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="DEC" data-to="NR2" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-label="Invalid / Pre-release" points="776.6719166666664,1844.2064999999998 776.6719166666664,1959.2259999999999 991.5084166666666,1959.2259999999999 991.5084166666666,2027.5259999999998" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="OK" data-to="AGG" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="401.82141666666655,2064.426 401.82141666666655,2082.426 538.1237499999999,2082.426 538.1237499999999,2100.426" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="NC" data-to="AGG" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="689.2549166666665,2064.426 689.2549166666665,2082.426 538.1237499999999,2082.426 538.1237499999999,2100.426" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="NR1" data-to="AGG" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="162.86249999999995,1746.0259999999998 162.86249999999995,2082.426 538.1237499999999,2082.426 538.1237499999999,2100.426" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="NR2" data-to="AGG" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="991.5084166666666,2064.426 991.5084166666666,2082.426 538.1237499999999,2082.426 538.1237499999999,2100.426" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="ERR" data-to="AGG" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="321.31091666666646,1899.2259999999999 321.31091666666646,2082.426 538.1237499999999,2082.426 538.1237499999999,2100.426" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="WF" data-to="LF" data-style="dotted" data-arrow-start="false" data-arrow-end="true" data-label="Spans, prompts, latency, tokens, scores" points="664.5899999999999,534.753 664.5899999999999,1043.62 1085.8389166666666,1043.62 1085.8389166666666,2217.626 804.121583333333,2217.626 804.121583333333,2229.626" fill="none" stroke="var(--_line)" stroke-width="1" stroke-dasharray="4 4" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="AGG" data-to="LF" data-style="dotted" data-arrow-start="false" data-arrow-end="true" data-label="project_compliance_rate &amp; summary trace" points="538.1237499999999,2137.326 538.1237499999999,2217.626 744.4432499999997,2217.626 744.4432499999997,2229.626" fill="none" stroke="var(--_line)" stroke-width="1" stroke-dasharray="4 4" marker-end="url(#arrowhead)" />
+<g class="edge-label" data-from="M" data-to="EV" data-label="--mode mock">
+  <rect x="194.22833333333318" y="424.55300000000005" width="75.268" height="30.3" rx="2" ry="2" fill="var(--bg)" stroke="var(--_inner-stroke)" stroke-width="1" />
+  <text x="231.8623333333332" y="439.70300000000003" text-anchor="middle" font-size="11" font-weight="400" fill="var(--_text-sec)" dy="3.8499999999999996">--mode mock</text>
+</g>
+<g class="edge-label" data-from="M" data-to="WF" data-label="--component + --version">
+  <rect x="425.4033333333332" y="424.55300000000005" width="126.946" height="30.3" rx="2" ry="2" fill="var(--bg)" stroke="var(--_inner-stroke)" stroke-width="1" />
+  <text x="488.8763333333332" y="439.70300000000003" text-anchor="middle" font-size="11" font-weight="400" fill="var(--_text-sec)" dy="3.8499999999999996">--component + --version</text>
+</g>
+<g class="edge-label" data-from="M" data-to="RS" data-label="--repo (Local Path or Git URL)">
+  <rect x="645.5533333333333" y="271.353" width="153.67600000000002" height="30.3" rx="2" ry="2" fill="var(--bg)" stroke="var(--_inner-stroke)" stroke-width="1" />
+  <text x="722.3913333333333" y="286.503" text-anchor="middle" font-size="11" font-weight="400" fill="var(--_text-sec)" dy="3.8499999999999996">--repo (Local Path or Git URL)</text>
+</g>
+<g class="edge-label" data-from="RS" data-to="WF" data-label="Extracts pom.xml, package.json, Dockerfile, gradle, csproj">
+  <rect x="578.5533333333333" y="424.55300000000005" width="287.91999999999985" height="30.3" rx="2" ry="2" fill="var(--bg)" stroke="var(--_inner-stroke)" stroke-width="1" />
+  <text x="722.5133333333332" y="439.70300000000003" text-anchor="middle" font-size="11" font-weight="400" fill="var(--_text-sec)" dy="3.8499999999999996">Extracts pom.xml, package.json, Dockerfile, gradle, csproj</text>
+</g>
+<g class="edge-label" data-from="POL" data-to="NR1" data-label="No (Unmapped)">
+  <rect x="118.36249999999995" y="1635.8259999999998" width="88.33600000000001" height="30.3" rx="2" ry="2" fill="var(--bg)" stroke="var(--_inner-stroke)" stroke-width="1" />
+  <text x="162.53049999999996" y="1650.9759999999999" text-anchor="middle" font-size="11" font-weight="400" fill="var(--_text-sec)" dy="3.8499999999999996">No (Unmapped)</text>
+</g>
+<g class="edge-label" data-from="POL" data-to="MODE" data-label="Yes">
+  <rect x="528.5379166666667" y="847.025" width="36.658" height="30.3" rx="2" ry="2" fill="var(--bg)" stroke="var(--_inner-stroke)" stroke-width="1" />
+  <text x="546.8669166666666" y="862.175" text-anchor="middle" font-size="11" font-weight="400" fill="var(--_text-sec)" dy="3.8499999999999996">Yes</text>
+</g>
+<g class="edge-label" data-from="MODE" data-to="LLM1" data-label="Policy-Guided">
+  <rect x="410.85716666666644" y="1062.62" width="83.584" height="30.3" rx="2" ry="2" fill="var(--bg)" stroke="var(--_inner-stroke)" stroke-width="1" />
+  <text x="452.6491666666665" y="1077.77" text-anchor="middle" font-size="11" font-weight="400" fill="var(--_text-sec)" dy="3.8499999999999996">Policy-Guided</text>
+</g>
+<g class="edge-label" data-from="MODE" data-to="LLM2" data-label="Unguided Baseline">
+  <rect x="740.5131666666664" y="1062.62" width="106.15600000000002" height="30.3" rx="2" ry="2" fill="var(--bg)" stroke="var(--_inner-stroke)" stroke-width="1" />
+  <text x="793.5911666666664" y="1077.77" text-anchor="middle" font-size="11" font-weight="400" fill="var(--_text-sec)" dy="3.8499999999999996">Unguided Baseline</text>
+</g>
+<g class="edge-label" data-from="VAL" data-to="ERR" data-label="No / Timeout">
+  <rect x="283.8109166666665" y="1789.0259999999998" width="74.08000000000001" height="30.3" rx="2" ry="2" fill="var(--bg)" stroke="var(--_inner-stroke)" stroke-width="1" />
+  <text x="320.85091666666654" y="1804.176" text-anchor="middle" font-size="11" font-weight="400" fill="var(--_text-sec)" dy="3.8499999999999996">No / Timeout</text>
+</g>
+<g class="edge-label" data-from="VAL" data-to="EV2" data-label="Yes">
+  <rect x="703.1524166666663" y="1520.9479999999999" width="36.658" height="30.3" rx="2" ry="2" fill="var(--bg)" stroke="var(--_inner-stroke)" stroke-width="1" />
+  <text x="721.4814166666663" y="1536.098" text-anchor="middle" font-size="11" font-weight="400" fill="var(--_text-sec)" dy="3.8499999999999996">Yes</text>
+</g>
+<g class="edge-label" data-from="DEC" data-to="OK" data-label="Yes">
+  <rect x="383.32141666666655" y="1942.2259999999999" width="36.658" height="30.3" rx="2" ry="2" fill="var(--bg)" stroke="var(--_inner-stroke)" stroke-width="1" />
+  <text x="401.65041666666656" y="1957.376" text-anchor="middle" font-size="11" font-weight="400" fill="var(--_text-sec)" dy="3.8499999999999996">Yes</text>
+</g>
+<g class="edge-label" data-from="DEC" data-to="NC" data-label="No">
+  <rect x="673.7549166666665" y="1942.2259999999999" width="30.718000000000004" height="30.3" rx="2" ry="2" fill="var(--bg)" stroke="var(--_inner-stroke)" stroke-width="1" />
+  <text x="689.1139166666666" y="1957.376" text-anchor="middle" font-size="11" font-weight="400" fill="var(--_text-sec)" dy="3.8499999999999996">No</text>
+</g>
+<g class="edge-label" data-from="DEC" data-to="NR2" data-label="Invalid / Pre-release">
+  <rect x="935.0084166666666" y="1966.2259999999999" width="112.69000000000001" height="30.3" rx="2" ry="2" fill="var(--bg)" stroke="var(--_inner-stroke)" stroke-width="1" />
+  <text x="991.3534166666666" y="1981.376" text-anchor="middle" font-size="11" font-weight="400" fill="var(--_text-sec)" dy="3.8499999999999996">Invalid / Pre-release</text>
+</g>
+<g class="edge-label" data-from="WF" data-to="LF" data-label="Spans, prompts, latency, tokens, scores">
+  <rect x="983.3389166666667" y="1921.926" width="204.166" height="30.3" rx="2" ry="2" fill="var(--bg)" stroke="var(--_inner-stroke)" stroke-width="1" />
+  <text x="1085.4219166666667" y="1937.076" text-anchor="middle" font-size="11" font-weight="400" fill="var(--_text-sec)" dy="3.8499999999999996">Spans, prompts, latency, tokens, scores</text>
+</g>
+<g class="edge-label" data-from="AGG" data-to="LF" data-label="project_compliance_rate &amp; summary trace">
+  <rect x="430.6237499999999" y="2180.326" width="214.26400000000004" height="30.3" rx="2" ry="2" fill="var(--bg)" stroke="var(--_inner-stroke)" stroke-width="1" />
+  <text x="537.7557499999999" y="2195.476" text-anchor="middle" font-size="11" font-weight="400" fill="var(--_text-sec)" dy="3.8499999999999996">project_compliance_rate &amp; summary trace</text>
+</g>
+<g class="node" data-id="U" data-label="User / CI (run_poc.py or Python API)" data-shape="rectangle">
+  <rect x="363.0768333333332" y="40" width="251.653" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="488.9033333333332" y="58.45" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">User / CI (run_poc.py or Python API)</text>
+</g>
+<g class="node" data-id="M" data-label="Input Type" data-shape="diamond">
+  <polygon points="488.9033333333332,124.90000000000002 552.6298333333332,188.62650000000002 488.9033333333332,252.353 425.1768333333332,188.62650000000002" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="488.9033333333332" y="188.62650000000002" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">Input Type</text>
+</g>
+<g class="node" data-id="EV" data-label="Deterministic Evaluator (evaluator.py + cases.json)" data-shape="rectangle">
+  <rect x="63.053333333333285" y="497.85300000000007" width="338.34999999999997" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="232.22833333333327" y="516.3030000000001" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">Deterministic Evaluator (evaluator.py + cases.json)</text>
+</g>
+<g class="node" data-id="WF" data-label="Modernization Workflow (modernization_workflow.py)" data-shape="rectangle">
+  <rect x="429.14333333333326" y="497.85300000000007" width="353.1699999999999" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="605.7283333333332" y="516.3030000000001" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">Modernization Workflow (modernization_workflow.py)</text>
+</g>
+<g class="node" data-id="RS" data-label="Repo Manifest Scanner (repo_scanner.py)" data-shape="rectangle">
+  <rect x="576.3493333333332" y="344.653" width="292.408" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="722.5533333333333" y="363.103" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">Repo Manifest Scanner (repo_scanner.py)</text>
+</g>
+<g class="node" data-id="POL" data-label="Framework in standards.json?" data-shape="diamond">
+  <polygon points="378.7224166666665,582.753 501.35841666666647,705.389 378.7224166666665,828.025 256.08641666666654,705.389" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="378.7224166666665" y="705.389" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">Framework in standards.json?</text>
+</g>
+<g class="node" data-id="NR1" data-label="Status: needs_review (Fail-Closed)" data-shape="rectangle">
+  <rect x="40" y="1709.1259999999997" width="245.72499999999994" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="162.86249999999995" y="1727.5759999999998" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">Status: needs_review (Fail-Closed)</text>
+</g>
+<g class="node" data-id="MODE" data-label="Mode" data-shape="diamond">
+  <polygon points="547.0379166666665,920.3249999999999 596.6854166666666,969.9725 547.0379166666665,1019.62 497.39041666666657,969.9725" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="547.0379166666665" y="969.9725" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">Mode</text>
+</g>
+<g class="node" data-id="LLM1" data-label="Ollama qwen2.5-coder:3b (with Allowed Versions)" data-shape="rectangle">
+  <rect x="289.9806666666666" y="1135.9199999999998" width="325.7529999999999" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="452.85716666666656" y="1154.37" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">Ollama qwen2.5-coder:3b (with Allowed Versions)</text>
+</g>
+<g class="node" data-id="LLM2" data-label="Ollama qwen2.5-coder:3b (No Policy Context)" data-shape="rectangle">
+  <rect x="643.7336666666664" y="1135.9199999999998" width="300.55899999999997" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="794.0131666666664" y="1154.37" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">Ollama qwen2.5-coder:3b (No Policy Context)</text>
+</g>
+<g class="node" data-id="VAL" data-label="Valid JSON &amp; Concrete Version?" data-shape="diamond">
+  <polygon points="573.3434166666666,1220.82 701.9074166666666,1349.384 573.3434166666666,1477.948 444.77941666666663,1349.384" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="573.3434166666666" y="1349.384" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">Valid JSON &amp; Concrete Version?</text>
+</g>
+<g class="node" data-id="ERR" data-label="Status: error" data-shape="rectangle">
+  <rect x="262.9154166666665" y="1862.3259999999998" width="116.791" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="321.31091666666646" y="1880.7759999999998" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">Status: error</text>
+</g>
+<g class="node" data-id="EV2" data-label="Deterministic Evaluator (evaluator.py)" data-shape="rectangle">
+  <rect x="591.0094166666664" y="1594.2479999999998" width="261.28599999999994" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="721.6524166666663" y="1612.6979999999999" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">Deterministic Evaluator (evaluator.py)</text>
+</g>
+<g class="node" data-id="DEC" data-label="Matches Allowlist &amp; Rules?" data-shape="diamond">
+  <polygon points="721.6524166666663,1679.148 831.6914166666663,1789.187 721.6524166666663,1899.2259999999999 611.6134166666664,1789.187" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="721.6524166666663" y="1789.187" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">Matches Allowlist &amp; Rules?</text>
+</g>
+<g class="node" data-id="OK" data-label="Status: compliant" data-shape="rectangle">
+  <rect x="332.31091666666657" y="2027.5259999999998" width="139.02100000000002" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="401.82141666666655" y="2045.9759999999999" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">Status: compliant</text>
+</g>
+<g class="node" data-id="NC" data-label="Status: non_compliant (violatedRules + enforcementAction)" data-shape="rectangle">
+  <rect x="499.33191666666653" y="2027.5259999999998" width="379.84599999999995" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="689.2549166666665" y="2045.9759999999999" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">Status: non_compliant (violatedRules + enforcementAction)</text>
+</g>
+<g class="node" data-id="NR2" data-label="Status: needs_review" data-shape="rectangle">
+  <rect x="907.1779166666665" y="2027.5259999999998" width="168.661" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="991.5084166666666" y="2045.9759999999999" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">Status: needs_review</text>
+</g>
+<g class="node" data-id="AGG" data-label="Project Summary (compliance_rate &amp; overall status)" data-shape="rectangle">
+  <rect x="367.83725" y="2100.426" width="340.5729999999998" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="538.1237499999999" y="2118.8759999999997" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">Project Summary (compliance_rate &amp; overall status)</text>
+</g>
+<g class="node" data-id="LF" data-label="Langfuse Observability" data-shape="rectangle">
+  <rect x="684.7649166666664" y="2229.626" width="179.03499999999994" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="774.2824166666663" y="2248.076" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">Langfuse Observability</text>
+</g>
+</svg>

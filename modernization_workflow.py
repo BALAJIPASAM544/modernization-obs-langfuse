@@ -1,6 +1,7 @@
 """End-to-end AI modernization compliance workflow with Langfuse observability."""
 
 from contextlib import contextmanager
+from datetime import datetime, timezone
 import json
 import os
 import time
@@ -20,11 +21,15 @@ from evaluator import (
 )
 from ollama_client import (
     MODEL_NAME,
+    build_langfuse_chat_prompt_payload,
     generate_recommendation,
     generate_recommendation_with_metrics,
 )
+from repo_scanner import scan_repository
 
 _DEFAULT_GENERATE_RECOMMENDATION = generate_recommendation
+DEFAULT_GUIDED_PROMPT_NAME = "modernization-recommendation"
+DEFAULT_BASELINE_PROMPT_NAME = "modernization-baseline"
 
 try:
     from dotenv import load_dotenv
@@ -60,6 +65,136 @@ def _is_tracing_enabled():
         os.getenv("LANGFUSE_PUBLIC_KEY", "").strip()
         and os.getenv("LANGFUSE_SECRET_KEY", "").strip()
     )
+
+
+def _get_tracing_environment(environment=None):
+    """Return the Langfuse tracing environment label from arg or environment variables."""
+    cleaned = _clean_optional_str(environment)
+    if cleaned:
+        return cleaned
+    return (
+        _clean_optional_str(os.getenv("LANGFUSE_TRACING_ENVIRONMENT"))
+        or _clean_optional_str(os.getenv("LANGFUSE_ENVIRONMENT"))
+        or "local-poc"
+    )
+
+
+def _get_langfuse_prompt_name(include_policy_context=True, prompt_name=None):
+    """Return the configured Langfuse prompt name for guided or baseline runs."""
+    cleaned = _clean_optional_str(prompt_name)
+    if cleaned:
+        return cleaned
+    if include_policy_context:
+        return _clean_optional_str(os.getenv("LANGFUSE_PROMPT_NAME")) or DEFAULT_GUIDED_PROMPT_NAME
+    return _clean_optional_str(os.getenv("LANGFUSE_BASELINE_PROMPT_NAME")) or DEFAULT_BASELINE_PROMPT_NAME
+
+
+def _read_cost_rate(env_var):
+    """Parse an optional per-1M-token USD cost rate from environment variables."""
+    raw = os.getenv(env_var, "").strip()
+    if not raw:
+        return 0.0
+    try:
+        value = float(raw)
+        return value if value >= 0 else 0.0
+    except ValueError:
+        return 0.0
+
+
+def _compute_cost_details(usage_details):
+    """Compute Langfuse cost_details dict from token usage and optional env rates."""
+    if not isinstance(usage_details, dict):
+        return None
+    input_tokens = usage_details.get("input", 0) or 0
+    output_tokens = usage_details.get("output", 0) or 0
+    input_rate = _read_cost_rate("OLLAMA_INPUT_COST_PER_1M")
+    output_rate = _read_cost_rate("OLLAMA_OUTPUT_COST_PER_1M")
+    input_cost = round((input_tokens / 1_000_000) * input_rate, 8)
+    output_cost = round((output_tokens / 1_000_000) * output_rate, 8)
+    return {
+        "input": input_cost,
+        "output": output_cost,
+        "total": round(input_cost + output_cost, 8),
+    }
+
+
+def publish_prompt_to_langfuse(
+    include_policy_context=True,
+    prompt_name=None,
+    labels=None,
+    commit_message=None,
+):
+    """Publish local prompt template files to Langfuse Prompt Management as a chat prompt."""
+    lf = _get_langfuse_client()
+    if lf is None:
+        raise RuntimeError(
+            "Langfuse tracing is disabled or credentials are missing; cannot publish prompt."
+        )
+
+    target_name = _get_langfuse_prompt_name(
+        include_policy_context=include_policy_context,
+        prompt_name=prompt_name,
+    )
+    payload = build_langfuse_chat_prompt_payload(include_policy_context=include_policy_context)
+    effective_labels = list(labels) if labels else ["production"]
+    return lf.create_prompt(
+        name=target_name,
+        prompt=payload,
+        labels=effective_labels,
+        type="chat",
+        config={"model": MODEL_NAME, "temperature": 0},
+        commit_message=commit_message or "Synced from local prompts/ template",
+    )
+
+
+def _resolve_langfuse_prompt(
+    lf,
+    include_policy_context=True,
+    prompt_name=None,
+    prompt_version=None,
+    prompt_label=None,
+):
+    """Fetch a prompt from Langfuse Prompt Management, bootstrapping once if missing."""
+    if lf is None:
+        return None
+
+    target_name = _get_langfuse_prompt_name(
+        include_policy_context=include_policy_context,
+        prompt_name=prompt_name,
+    )
+    effective_label = _clean_optional_str(prompt_label) or _clean_optional_str(
+        os.getenv("LANGFUSE_PROMPT_LABEL")
+    )
+
+    fetch_kwargs = {"type": "chat", "cache_ttl_seconds": 60}
+    if prompt_version is not None:
+        fetch_kwargs["version"] = int(prompt_version)
+    else:
+        fetch_kwargs["label"] = effective_label or "production"
+
+    try:
+        prompt_client = lf.get_prompt(target_name, **fetch_kwargs)
+        if getattr(prompt_client, "is_fallback", False):
+            return None
+        return prompt_client
+    except Exception:
+        if prompt_version is not None or (effective_label and effective_label != "production"):
+            return None
+        try:
+            payload = build_langfuse_chat_prompt_payload(
+                include_policy_context=include_policy_context
+            )
+            created = lf.create_prompt(
+                name=target_name,
+                prompt=payload,
+                labels=["production"],
+                type="chat",
+                config={"model": MODEL_NAME, "temperature": 0},
+                commit_message="Initial POC prompt bootstrap",
+            )
+            return None if getattr(created, "is_fallback", False) else created
+        except Exception:
+            return None
 
 
 def _get_langfuse_client():
@@ -428,13 +563,20 @@ def _finalize_result(
             llm_summary_meta["llm_attempts"] = llm_metrics["attempts"]
         if "retries" in llm_metrics:
             llm_summary_meta["llm_retries"] = llm_metrics["retries"]
-        if llm_metrics.get("prompt_version"):
+        if llm_metrics.get("prompt_name"):
+            llm_summary_meta["llm_prompt_name"] = llm_metrics["prompt_name"]
+        if llm_metrics.get("prompt_version") is not None:
             llm_summary_meta["llm_prompt_version"] = llm_metrics["prompt_version"]
+        if llm_metrics.get("ttft_ms") is not None:
+            llm_summary_meta["llm_ttft_ms"] = llm_metrics["ttft_ms"]
         usage = llm_metrics.get("usage_details")
         if isinstance(usage, dict):
             llm_summary_meta["llm_input_tokens"] = usage.get("input")
             llm_summary_meta["llm_output_tokens"] = usage.get("output")
             llm_summary_meta["llm_total_tokens"] = usage.get("total")
+        cost = llm_metrics.get("cost_details")
+        if isinstance(cost, dict):
+            llm_summary_meta["llm_total_cost_usd"] = cost.get("total")
 
     group_meta = {}
     if project_name is not None:
@@ -525,6 +667,9 @@ def _execute_modernization_steps(
     current_version,
     raw_input,
     include_policy_context=True,
+    prompt_name=None,
+    prompt_version=None,
+    prompt_label=None,
 ):
     """Run validation, policy lookup, LLM recommendation, and deterministic evaluation."""
     # Step 1: Workflow initialization & input validation
@@ -687,7 +832,23 @@ def _execute_modernization_steps(
         )
 
     # Step 6: LLM recommendation generation (Ollama)
+    prompt_client = _resolve_langfuse_prompt(
+        lf,
+        include_policy_context=include_policy_context,
+        prompt_name=prompt_name,
+        prompt_version=prompt_version,
+        prompt_label=prompt_label,
+    )
+    resolved_prompt_name = (
+        prompt_client.name
+        if prompt_client is not None
+        else _get_langfuse_prompt_name(
+            include_policy_context=include_policy_context,
+            prompt_name=prompt_name,
+        )
+    )
     llm_start = time.perf_counter()
+    gen_start_dt = datetime.now(timezone.utc)
     llm_latency_ms = None
     llm_metrics = None
     evaluation_mode = "policy_guided" if include_policy_context else "unguided_baseline"
@@ -698,14 +859,17 @@ def _execute_modernization_steps(
     }
     if include_policy_context:
         gen_input["allowed_versions"] = allowed_versions
-    with _start_observation(
-        lf,
-        name="ollama-recommendation",
-        as_type="generation",
-        model=MODEL_NAME,
-        model_parameters={"temperature": 0},
-        input=gen_input,
-    ) as gen_span:
+    gen_span_kwargs = {
+        "name": "ollama-recommendation",
+        "as_type": "generation",
+        "model": MODEL_NAME,
+        "model_parameters": {"temperature": 0},
+        "input": gen_input,
+    }
+    if prompt_client is not None:
+        gen_span_kwargs["prompt"] = prompt_client
+
+    with _start_observation(lf, **gen_span_kwargs) as gen_span:
         try:
             if generate_recommendation is _DEFAULT_GENERATE_RECOMMENDATION:
                 generated = generate_recommendation_with_metrics(
@@ -713,6 +877,7 @@ def _execute_modernization_steps(
                     current_version=clean_version,
                     allowed_versions=allowed_versions if include_policy_context else None,
                     include_policy_context=include_policy_context,
+                    prompt_client=prompt_client,
                 )
                 recommendation = generated["recommendation"]
                 llm_metrics = generated["metrics"]
@@ -730,6 +895,23 @@ def _execute_modernization_steps(
             if not isinstance(recommendation, dict):
                 raise ValueError("Model response must be a JSON object.")
             llm_latency_ms = round((time.perf_counter() - llm_start) * 1000, 2)
+
+            usage_details = llm_metrics.get("usage_details")
+            cost_details = _compute_cost_details(usage_details)
+            completion_start_time = llm_metrics.get("completion_start_time")
+            ttft_ms = (
+                max(0.0, round((completion_start_time - gen_start_dt).total_seconds() * 1000, 2))
+                if isinstance(completion_start_time, datetime)
+                else None
+            )
+
+            llm_metrics["prompt_name"] = resolved_prompt_name
+            llm_metrics["prompt_source"] = "langfuse" if prompt_client is not None else "local_fallback"
+            if cost_details is not None:
+                llm_metrics["cost_details"] = cost_details
+            if ttft_ms is not None:
+                llm_metrics["ttft_ms"] = ttft_ms
+
             gen_meta = {
                 "latency_ms": llm_latency_ms,
                 "evaluation_mode": evaluation_mode,
@@ -737,27 +919,46 @@ def _execute_modernization_steps(
                 "retries": llm_metrics["retries"],
                 "initial_recommended": recommendation.get("initial_recommended"),
                 "matches_standards": recommendation.get("matches_standards"),
+                "prompt_name": resolved_prompt_name,
+                "prompt_source": llm_metrics["prompt_source"],
             }
+            if prompt_client is not None:
+                gen_meta["langfuse_prompt_version"] = prompt_client.version
+                if getattr(prompt_client, "labels", None):
+                    gen_meta["prompt_labels"] = list(prompt_client.labels)
             if llm_metrics.get("prompt_version"):
                 gen_meta["prompt_version"] = llm_metrics["prompt_version"]
+            if ttft_ms is not None:
+                gen_meta["ttft_ms"] = ttft_ms
 
             gen_update = {
                 "output": recommendation,
                 "metadata": gen_meta,
             }
+            if prompt_client is not None:
+                gen_update["prompt"] = prompt_client
             if llm_metrics.get("prompt_messages") is not None:
                 gen_update["input"] = {**gen_input, "messages": llm_metrics["prompt_messages"]}
             if llm_metrics.get("prompt_version") is not None:
                 gen_update["version"] = llm_metrics["prompt_version"]
-            if llm_metrics.get("usage_details") is not None:
-                gen_update["usage_details"] = llm_metrics["usage_details"]
+            if usage_details is not None:
+                gen_update["usage_details"] = usage_details
+            if cost_details is not None:
+                gen_update["cost_details"] = cost_details
+            if completion_start_time is not None:
+                gen_update["completion_start_time"] = completion_start_time
             _record_attempt_spans(lf, llm_metrics)
             _safe_update(gen_span, **gen_update)
         except Exception as exc:
             llm_latency_ms = round((time.perf_counter() - llm_start) * 1000, 2)
             llm_metrics = getattr(exc, "metrics", None)
             error_type, error_message = _classify_generation_error(exc)
-            gen_err_meta = {"latency_ms": llm_latency_ms, "error_type": error_type}
+            gen_err_meta = {
+                "latency_ms": llm_latency_ms,
+                "error_type": error_type,
+                "prompt_name": resolved_prompt_name,
+                "prompt_source": "langfuse" if prompt_client is not None else "local_fallback",
+            }
             if isinstance(llm_metrics, dict):
                 gen_err_meta["attempts"] = llm_metrics.get("attempts")
                 gen_err_meta["retries"] = llm_metrics.get("retries")
@@ -769,12 +970,19 @@ def _execute_modernization_steps(
                 "output": {"error_type": error_type, "error": error_message},
                 "metadata": gen_err_meta,
             }
+            if prompt_client is not None:
+                gen_err_update["prompt"] = prompt_client
             if isinstance(llm_metrics, dict) and llm_metrics.get("prompt_messages") is not None:
                 gen_err_update["input"] = {**gen_input, "messages": llm_metrics["prompt_messages"]}
             if isinstance(llm_metrics, dict) and llm_metrics.get("prompt_version") is not None:
                 gen_err_update["version"] = llm_metrics["prompt_version"]
             if isinstance(llm_metrics, dict) and llm_metrics.get("usage_details") is not None:
                 gen_err_update["usage_details"] = llm_metrics["usage_details"]
+                err_cost = _compute_cost_details(llm_metrics["usage_details"])
+                if err_cost is not None:
+                    gen_err_update["cost_details"] = err_cost
+            if isinstance(llm_metrics, dict) and llm_metrics.get("completion_start_time") is not None:
+                gen_err_update["completion_start_time"] = llm_metrics["completion_start_time"]
             _record_attempt_spans(lf, llm_metrics)
             _safe_update(gen_span, **gen_err_update)
             return (
@@ -896,6 +1104,10 @@ def run_modernization_workflow(
     session_id=None,
     user_id=None,
     include_policy_context=True,
+    prompt_name=None,
+    prompt_version=None,
+    prompt_label=None,
+    environment=None,
 ):
     """Run the end-to-end modernization recommendation and policy evaluation workflow."""
     execution_id = uuid.uuid4().hex
@@ -905,6 +1117,7 @@ def run_modernization_workflow(
     clean_project = _clean_optional_str(project_name)
     effective_session_id = _clean_optional_str(session_id) or clean_project
     clean_user = _clean_optional_str(user_id)
+    effective_env = _get_tracing_environment(environment)
     governance_meta = _get_governance_metadata()
     evaluation_mode = "policy_guided" if include_policy_context else "unguided_baseline"
 
@@ -922,6 +1135,7 @@ def run_modernization_workflow(
         "current_version": str(current_version),
         "model": MODEL_NAME,
         "evaluation_mode": evaluation_mode,
+        "environment": effective_env,
         **governance_meta,
     }
     if clean_project is not None:
@@ -930,6 +1144,7 @@ def run_modernization_workflow(
     trace_attr_kwargs = {
         "trace_name": "modernization-workflow",
         "tags": ["modernization-compliance", "ollama", evaluation_mode],
+        "environment": effective_env,
         "metadata": trace_meta,
     }
     if effective_session_id is not None:
@@ -947,6 +1162,7 @@ def run_modernization_workflow(
                 "workflow_execution_id": execution_id,
                 "model": MODEL_NAME,
                 "evaluation_mode": evaluation_mode,
+                "environment": effective_env,
                 **governance_meta,
                 **({"project_name": clean_project} if clean_project is not None else {}),
                 **({"session_id": effective_session_id} if effective_session_id is not None else {}),
@@ -962,6 +1178,9 @@ def run_modernization_workflow(
                         current_version=current_version,
                         raw_input=raw_input,
                         include_policy_context=include_policy_context,
+                        prompt_name=prompt_name,
+                        prompt_version=prompt_version,
+                        prompt_label=prompt_label,
                     )
                 except Exception as exc:
                     result = _build_result(
@@ -1034,6 +1253,10 @@ def run_project_modernization_workflow(
     session_id=None,
     user_id=None,
     include_policy_context=True,
+    prompt_name=None,
+    prompt_version=None,
+    prompt_label=None,
+    environment=None,
 ):
     """Run modernization checks across all dependencies of an application/project under one Langfuse session."""
     if not isinstance(project, dict):
@@ -1051,6 +1274,7 @@ def run_project_modernization_workflow(
     project_name = raw_name.strip() if isinstance(raw_name, str) and raw_name.strip() else "unnamed-project"
     effective_session_id = _clean_optional_str(session_id) or f"{project_name}-{uuid.uuid4().hex[:8]}"
     clean_user = _clean_optional_str(user_id)
+    effective_env = _get_tracing_environment(environment)
     governance_meta = _get_governance_metadata()
     evaluation_mode = "policy_guided" if include_policy_context else "unguided_baseline"
 
@@ -1090,6 +1314,10 @@ def run_project_modernization_workflow(
                 session_id=effective_session_id,
                 user_id=clean_user,
                 include_policy_context=include_policy_context,
+                prompt_name=prompt_name,
+                prompt_version=prompt_version,
+                prompt_label=prompt_label,
+                environment=effective_env,
             )
         )
 
@@ -1108,11 +1336,13 @@ def run_project_modernization_workflow(
     summary_trace_attrs = {
         "trace_name": "project-modernization-summary",
         "session_id": effective_session_id,
+        "environment": effective_env,
         "tags": ["modernization-compliance", "project-summary", evaluation_mode],
         "metadata": {
             "project_name": project_name,
             "project_status": project_status,
             "evaluation_mode": evaluation_mode,
+            "environment": effective_env,
             **governance_meta,
         },
     }
@@ -1180,6 +1410,57 @@ def run_project_modernization_workflow(
     finally:
         _safe_flush(lf)
 
+    return output
+
+
+def run_repo_modernization_workflow(
+    repo_target,
+    project_name=None,
+    session_id=None,
+    user_id=None,
+    include_policy_context=True,
+    include_unmapped=False,
+    prompt_name=None,
+    prompt_version=None,
+    prompt_label=None,
+    environment=None,
+):
+    """Scan a local directory or Git repo for manifests and run the project workflow."""
+    try:
+        scan_result = scan_repository(repo_target, include_unmapped=include_unmapped)
+    except Exception as exc:
+        return {
+            "project_name": _clean_optional_str(project_name),
+            "session_id": _clean_optional_str(session_id),
+            "status": "error",
+            "error_type": "repo_scan_error",
+            "error": str(exc),
+            "summary": {"total": 0, "compliant": 0, "non_compliant": 0, "warning": 0, "needs_review": 0, "error": 1},
+            "results": [],
+        }
+
+    effective_name = _clean_optional_str(project_name) or scan_result["project_name"]
+    output = run_project_modernization_workflow(
+        {
+            "name": effective_name,
+            "dependencies": scan_result["dependencies"],
+        },
+        session_id=session_id,
+        user_id=user_id,
+        include_policy_context=include_policy_context,
+        prompt_name=prompt_name,
+        prompt_version=prompt_version,
+        prompt_label=prompt_label,
+        environment=environment,
+    )
+    output["scan"] = {
+        "target": scan_result["target"],
+        "is_git_url": scan_result["is_git_url"],
+        "manifests_scanned": scan_result["manifests_scanned"],
+        "mapped_count": len(scan_result["mapped_dependencies"]),
+        "unmapped_count": len(scan_result["unmapped_dependencies"]),
+        "unmapped_dependencies": scan_result["unmapped_dependencies"],
+    }
     return output
 
 

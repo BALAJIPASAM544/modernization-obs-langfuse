@@ -200,6 +200,13 @@ def _parse_release_version(raw_version):
     return parsed
 
 
+def _parse_current_version(raw_version):
+    """Parse a current version string, tolerating Maven/Java GA suffixes like .RELEASE."""
+    text = str(raw_version).strip()
+    cleaned = re.sub(r"[.-](?:RELEASE|GA|FINAL)$", "", text, flags=re.IGNORECASE)
+    return Version(cleaned)
+
+
 def _policy_versions_label():
     """Return accurate policy-version wording reflecting approval status."""
     policy_pack = STANDARDS.get("policyPack", {})
@@ -318,7 +325,7 @@ def check_recommendation(rec):
     version_change = None
     if rec.get("current") is not None and str(rec.get("current")).strip():
         try:
-            parsed_current = Version(str(rec["current"]).strip())
+            parsed_current = _parse_current_version(rec["current"])
             if parsed_recommended > parsed_current:
                 version_change = "upgrade"
             elif parsed_recommended == parsed_current:

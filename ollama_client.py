@@ -1,9 +1,11 @@
+from datetime import datetime, timezone
 import hashlib
 import json
+from pathlib import Path
+import re
+from string import Template
 import sys
 import time
-from pathlib import Path
-from string import Template
 
 import requests
 from packaging.version import InvalidVersion, Version
@@ -60,24 +62,54 @@ def _load_prompt(filename):
     return content
 
 
+def _to_mustache_template(template_text):
+    """Convert Python $var placeholders to Langfuse {{var}} mustache placeholders."""
+    return re.sub(r"\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?", r"{{\1}}", template_text)
+
+
+def build_langfuse_chat_prompt_payload(include_policy_context=True):
+    """Build Langfuse chat prompt messages with {{var}} variables from local prompt files."""
+    sys_file = SYSTEM_PROMPT_FILE if include_policy_context else BASELINE_SYSTEM_PROMPT_FILE
+    usr_file = USER_PROMPT_FILE if include_policy_context else BASELINE_USER_PROMPT_FILE
+    return [
+        {"role": "system", "content": _to_mustache_template(_load_prompt(sys_file))},
+        {"role": "user", "content": _to_mustache_template(_load_prompt(usr_file))},
+    ]
+
+
 def _build_messages_and_version(
     component,
     current_version,
     allowed_versions=None,
     include_policy_context=True,
+    prompt_client=None,
 ):
-    """Build system/user messages from external templates and a deterministic prompt version."""
-    sys_file = SYSTEM_PROMPT_FILE if include_policy_context else BASELINE_SYSTEM_PROMPT_FILE
-    usr_file = USER_PROMPT_FILE if include_policy_context else BASELINE_USER_PROMPT_FILE
-    system_prompt = _load_prompt(sys_file)
-    user_template_text = _load_prompt(usr_file)
-    user_template = Template(user_template_text)
+    """Build system/user messages from Langfuse prompt or external templates with version ID."""
     subs = {
         "component_json": json.dumps(component),
         "current_json": json.dumps(current_version),
     }
     if include_policy_context:
         subs["allowed_json"] = json.dumps(list(allowed_versions))
+
+    if prompt_client is not None:
+        compiled = prompt_client.compile(**subs)
+        if isinstance(compiled, list):
+            messages = [dict(msg) for msg in compiled]
+        else:
+            messages = [{"role": "user", "content": str(compiled)}]
+        version_tag = (
+            f"langfuse:{prompt_client.name}:v{prompt_client.version}"
+            if getattr(prompt_client, "name", None) and getattr(prompt_client, "version", None) is not None
+            else "langfuse-prompt"
+        )
+        return messages, version_tag
+
+    sys_file = SYSTEM_PROMPT_FILE if include_policy_context else BASELINE_SYSTEM_PROMPT_FILE
+    usr_file = USER_PROMPT_FILE if include_policy_context else BASELINE_USER_PROMPT_FILE
+    system_prompt = _load_prompt(sys_file)
+    user_template_text = _load_prompt(usr_file)
+    user_template = Template(user_template_text)
     user_prompt = user_template.substitute(**subs)
 
     digest = hashlib.sha256(
@@ -194,13 +226,53 @@ def _validate_recommendation(recommendation):
             ) from exc
 
 
+def _extract_stream_content_and_usage(response):
+    """Consume an Ollama NDJSON stream and return (content, usage_details, completion_start_time)."""
+    chunks = []
+    completion_start_time = None
+    last_payload = None
+    saw_line = False
+
+    for raw_line in response.iter_lines(decode_unicode=True):
+        if not raw_line:
+            continue
+        saw_line = True
+        try:
+            chunk_data = json.loads(raw_line)
+        except ValueError as exc:
+            raise ValueError("Ollama returned invalid JSON.") from exc
+
+        if not isinstance(chunk_data, dict):
+            raise ValueError("Ollama stream chunk must be a JSON object.")
+
+        last_payload = chunk_data
+        message = chunk_data.get("message")
+        if isinstance(message, dict) and isinstance(message.get("content"), str):
+            text = message["content"]
+            if text:
+                if completion_start_time is None:
+                    completion_start_time = datetime.now(timezone.utc)
+                chunks.append(text)
+
+    if not saw_line:
+        content, usage = _extract_content_and_usage(response)
+        return content, usage, datetime.now(timezone.utc)
+
+    content = "".join(chunks)
+    if not content:
+        raise ValueError("Ollama response is missing message.content.")
+
+    usage = _extract_usage(last_payload) if isinstance(last_payload, dict) else None
+    return content, usage, completion_start_time
+
+
 def _request_ollama_with_usage(messages, timeout):
-    """Send a chat request to Ollama and return (content, usage_details)."""
+    """Send a streaming chat request to Ollama and return (content, usage_details, completion_start_time)."""
     payload = {
         "model": MODEL_NAME,
         "messages": messages,
         "format": RESPONSE_SCHEMA,
-        "stream": False,
+        "stream": True,
         "options": {
             "temperature": 0
         }
@@ -210,6 +282,7 @@ def _request_ollama_with_usage(messages, timeout):
         response = requests.post(
             OLLAMA_URL,
             json=payload,
+            stream=True,
             timeout=timeout
         )
         response.raise_for_status()
@@ -220,12 +293,12 @@ def _request_ollama_with_usage(messages, timeout):
     except requests.RequestException as exc:
         raise RuntimeError(f"Failed to communicate with Ollama at {OLLAMA_URL}: {exc}") from exc
 
-    return _extract_content_and_usage(response)
+    return _extract_stream_content_and_usage(response)
 
 
 def _request_ollama(messages, timeout):
     """Send a chat request to Ollama and return the raw assistant content string."""
-    content, _ = _request_ollama_with_usage(messages, timeout=timeout)
+    content, _, _ = _request_ollama_with_usage(messages, timeout=timeout)
     return content
 
 
@@ -237,8 +310,9 @@ def _build_metrics(
     prompt_version=None,
     prompt_messages=None,
     attempt_history=None,
+    completion_start_time=None,
 ):
-    """Build aggregated attempt, retry, prompt, and token usage metrics."""
+    """Build aggregated attempt, retry, prompt, TTFT, and token usage metrics."""
     usage_details = None
     if has_usage:
         usage_details = {
@@ -251,6 +325,7 @@ def _build_metrics(
         "attempts": attempts,
         "retries": max(0, attempts - 1),
         "usage_details": usage_details,
+        "completion_start_time": completion_start_time,
     }
     if prompt_version is not None:
         metrics["prompt_version"] = prompt_version
@@ -268,8 +343,9 @@ def generate_recommendation_with_metrics(
         timeout=180,
         max_retries=1,
         include_policy_context=True,
+        prompt_client=None,
 ):
-    """Generate a validated recommendation along with attempt, retry, and token metrics."""
+    """Generate a validated recommendation along with attempt, retry, TTFT, and token metrics."""
     _validate_inputs(
         component,
         current_version,
@@ -284,6 +360,7 @@ def generate_recommendation_with_metrics(
         current_version,
         allowed_versions=allowed_versions,
         include_policy_context=include_policy_context,
+        prompt_client=prompt_client,
     )
     initial_messages = list(messages)
 
@@ -292,6 +369,7 @@ def generate_recommendation_with_metrics(
     total_input_tokens = 0
     total_output_tokens = 0
     has_usage = False
+    first_completion_start_time = None
     attempt_history = []
 
     for attempt in range(max_retries + 1):
@@ -299,12 +377,13 @@ def generate_recommendation_with_metrics(
         attempt_start = time.perf_counter()
         attempt_messages = list(messages)
         try:
-            content, usage = _request_ollama_with_usage(messages, timeout=timeout)
+            content, usage, completion_start_time = _request_ollama_with_usage(messages, timeout=timeout)
         except Exception as exc:
             attempt_history.append({
                 "attempt": attempts,
                 "success": False,
                 "latency_ms": round((time.perf_counter() - attempt_start) * 1000, 2),
+                "completion_start_time": None,
                 "messages": attempt_messages,
                 "raw_content": None,
                 "output": None,
@@ -319,8 +398,12 @@ def generate_recommendation_with_metrics(
                 prompt_version=prompt_version,
                 prompt_messages=initial_messages,
                 attempt_history=attempt_history,
+                completion_start_time=first_completion_start_time,
             )
             raise
+
+        if first_completion_start_time is None and completion_start_time is not None:
+            first_completion_start_time = completion_start_time
 
         if usage is not None:
             has_usage = True
@@ -334,6 +417,7 @@ def generate_recommendation_with_metrics(
                 "attempt": attempts,
                 "success": True,
                 "latency_ms": round((time.perf_counter() - attempt_start) * 1000, 2),
+                "completion_start_time": completion_start_time,
                 "messages": attempt_messages,
                 "raw_content": content,
                 "output": recommendation,
@@ -350,6 +434,7 @@ def generate_recommendation_with_metrics(
                     prompt_version=prompt_version,
                     prompt_messages=initial_messages,
                     attempt_history=attempt_history,
+                    completion_start_time=first_completion_start_time,
                 ),
             }
         except (json.JSONDecodeError, ValueError) as exc:
@@ -358,6 +443,7 @@ def generate_recommendation_with_metrics(
                 "attempt": attempts,
                 "success": False,
                 "latency_ms": round((time.perf_counter() - attempt_start) * 1000, 2),
+                "completion_start_time": completion_start_time,
                 "messages": attempt_messages,
                 "raw_content": content,
                 "output": None,
@@ -388,6 +474,7 @@ def generate_recommendation_with_metrics(
         prompt_version=prompt_version,
         prompt_messages=initial_messages,
         attempt_history=attempt_history,
+        completion_start_time=first_completion_start_time,
     )
     raise err from last_error
 
