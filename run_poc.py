@@ -6,16 +6,19 @@ from pathlib import Path
 import time
 import uuid
 
-from evaluator import check_recommendation
-from modernization_workflow import (
+from src.evaluator import check_recommendation
+from src.modernization_workflow import (
     _summarize_project_results,
     publish_prompt_to_langfuse,
     run_modernization_workflow,
     run_project_modernization_workflow,
+    run_quality_improvement_cycle,
 )
-from repo_scanner import scan_repository
+from src.repo_scanner import scan_repository
 
-CASES_PATH = Path(__file__).with_name("cases.json")
+DATA_DIR = Path(__file__).resolve().parent / "data"
+CASES_PATH = DATA_DIR / "cases.json"
+STAGE_PAYLOADS_PATH = DATA_DIR / "stage_payloads.json"
 
 DEFAULT_LIVE_SUITE = [
     {"name": "springboot", "version": "2.5.0"},
@@ -178,14 +181,43 @@ def _print_scan_summary(scan_result):
             print(f'  {dep["name"]:24} version={dep["version"]:12} source={", ".join(dep["sources"])}')
 
 
+def _print_quality_cycle_report(cycle_report):
+    """Print baseline vs. improved 5-evaluator metrics and deltas."""
+    print(f'\n=== Quality Improvement Cycle (cycle_id={cycle_report["cycle_id"]}) ===')
+    for label in ("baseline", "improved"):
+        summary = cycle_report[label]["summary"]
+        print(
+            f'\n[{label.upper()}] runs={summary["total_runs"]} '
+            f'quality_gate_passed={summary["quality_gate_passed_count"]}/{summary["total_runs"]} '
+            f'({summary["quality_gate_pass_rate"]:.1%})'
+            + (
+                f' cost_per_passing_run=${summary["cost_per_passing_run_usd"]:.4f}'
+                if summary.get("cost_per_passing_run_usd") is not None
+                else ""
+            )
+        )
+        for metric_name, avg in summary["metric_averages"].items():
+            avg_str = f"{avg:.2f}" if isinstance(avg, float) else "N/A"
+            print(f"  {metric_name:36} avg={avg_str}")
+        if summary["failure_category_counts"]:
+            print(f'  failure_categories: {summary["failure_category_counts"]}')
+
+    deltas = cycle_report["deltas"]
+    print(f'\n[DELTAS] quality_gate_pass_rate={deltas["quality_gate_pass_rate"]:+.1%}')
+    for metric_name, delta in deltas["metric_averages"].items():
+        delta_str = f"{delta:+.2f}" if isinstance(delta, float) else "N/A"
+        print(f"  {metric_name:36} delta={delta_str}")
+
+
 def main():
     parser = argparse.ArgumentParser(description="AI Modernization Compliance POC Runner")
     parser.add_argument(
         "--mode",
-        choices=("mock", "scan", "publish-prompt", "live", "compare"),
+        choices=("mock", "scan", "publish-prompt", "live", "compare", "quality-cycle"),
         default="mock",
-        help="mock: deterministic cases.json check; scan: extract repo manifests only; publish-prompt: push local prompts/ to Langfuse; live: policy-guided Ollama run; compare: unguided baseline vs policy-guided",
+        help="mock: deterministic cases.json check; scan: extract repo manifests only; publish-prompt: push local prompts/ to Langfuse; live: policy-guided Ollama run; compare: unguided baseline vs policy-guided; quality-cycle: Stage B/C/E 5-evaluator baseline vs improved cycle",
     )
+    parser.add_argument("--payloads", default=None, help="JSON file of baseline_runs and improved_runs for --mode quality-cycle")
     parser.add_argument("--repo", default=None, help="Local directory or Git URL to scan for manifests")
     parser.add_argument(
         "--include-unmapped",
@@ -210,6 +242,23 @@ def main():
         if args.json:
             print(json.dumps(metrics, indent=2))
         return exit_code
+
+    if args.mode == "quality-cycle":
+        payload_path = Path(args.payloads) if args.payloads else STAGE_PAYLOADS_PATH
+        with payload_path.open(encoding="utf-8") as handle:
+            bundle = json.load(handle)
+        repo_root = args.repo if args.repo and Path(args.repo).is_dir() else None
+        cycle_report = run_quality_improvement_cycle(
+            baseline_payloads=bundle.get("baseline_runs", []),
+            improved_payloads=bundle.get("improved_runs", []),
+            repo_root=repo_root,
+            repo_files=bundle.get("repo_files"),
+            environment=args.env,
+        )
+        _print_quality_cycle_report(cycle_report)
+        if args.json:
+            print(json.dumps(cycle_report, indent=2))
+        return 0 if cycle_report["improved"]["summary"]["quality_gate_pass_rate"] == 1.0 else 1
 
     if args.mode == "publish-prompt":
         labels = [args.prompt_label] if args.prompt_label else ["production"]

@@ -1,0 +1,21 @@
+Component: $component_json
+Current Version: $current_json
+Configured Policy Ranges: $allowed_json
+
+Guidelines:
+1. Preserve "component" ($component_json) and "current" ($current_json) exactly as given.
+2. Independent Technical Proposal ("initial_recommended"):
+   - Based solely on general engineering knowledge of this component and its current version, suggest one concrete target version string (not a range expression).
+3. Context-Informed Proposal ("recommended"):
+   - Review Configured Policy Ranges as organizational context. If a concrete version from those ranges is appropriate given your knowledge of the component, propose it here; if the ranges are unclear or you are uncertain, state that uncertainty rather than guessing or inventing release facts.
+4. Grounded Rationale & Uncertainty ("reason"):
+   - Briefly state: (a) why the upgrade from the current version is relevant, (b) what is grounded in the supplied policy ranges versus general knowledge, and (c) key uncertainties or prerequisites (such as dependency compatibility, runtime constraints, or security verification) that require downstream validation.
+   - Do not claim authoritative compliance, verified compatibility, or official vendor/organizational approval.
+5. Output a single valid JSON object only (no markdown fences or extra text):
+{
+    "component": $component_json,
+    "current": $current_json,
+    "initial_recommended": "<single technical target version>",
+    "recommended": "<single context-informed target version>",
+    "reason": "<grounded rationale, context distinction, and uncertainties>"
+}

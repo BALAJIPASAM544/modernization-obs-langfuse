@@ -8,7 +8,8 @@ from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.version import InvalidVersion, Version
 
 EVALUATOR_VERSION = "1.1.0"
-STANDARDS_PATH = Path(__file__).with_name("standards.json")
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+STANDARDS_PATH = PROJECT_ROOT / "config" / "standards.json"
 
 with STANDARDS_PATH.open(encoding="utf-8") as f:
     STANDARDS = json.load(f)
@@ -217,6 +218,22 @@ def _policy_versions_label():
         or policy_pack.get("status") != "approved"
     )
     return "configured policy versions" if advisory_only else "configured approved versions"
+
+
+def _select_permitted_alternative(allowed):
+    """Select a deterministic concrete version satisfying the configured policy allowlist."""
+    for entry in allowed:
+        text = str(entry).strip()
+        if not any(op in text for op in ("<", ">", "=", "!", "~")):
+            if version_matches(text, text):
+                return text
+        for spec_part in text.split(","):
+            part = spec_part.strip()
+            if part.startswith((">=", "==")):
+                candidate = part[2:].strip()
+                if version_matches(text, candidate):
+                    return candidate
+    return None
 
 
 def _evaluate_version_policy(version_str, framework_key, allowed, warning_versions):
@@ -505,6 +522,10 @@ def check_recommendation(rec):
         severities = [v.get("severity", "high") for v in all_violations]
         highest = "critical" if "critical" in severities else "high"
         result["enforcementAction"] = _enforcement_action(highest)
+        if version_status == "non_compliant":
+            alternative = _select_permitted_alternative(allowed)
+            if alternative is not None:
+                result["permittedAlternative"] = alternative
 
     return result
 

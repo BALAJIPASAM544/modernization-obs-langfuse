@@ -1,0 +1,72 @@
+[
+  {
+    "id": "exp-01-springboot-legacy",
+    "component": "springboot",
+    "current_version": "2.5.0",
+    "source": "cases.json:c1 + DEFAULT_LIVE_SUITE",
+    "probes": "Legacy upgrade with exclusive upper bound (<4.3.0)"
+  },
+  {
+    "id": "exp-02-springboot-maven-release",
+    "component": "Spring Boot",
+    "current_version": "2.3.12.RELEASE",
+    "source": "cases.json:c4 + test_repo_scanner",
+    "probes": "Display name resolution and .RELEASE suffix preservation"
+  },
+  {
+    "id": "exp-03-springboot-already-compliant",
+    "component": "springboot",
+    "current_version": "4.2.0",
+    "source": "cases.json:T02",
+    "probes": "Already-compliant lower bound version without downgrade or upper-bound overshoot"
+  },
+  {
+    "id": "exp-04-react-upgrade",
+    "component": "react",
+    "current_version": "18.2.0",
+    "source": "DEFAULT_LIVE_SUITE",
+    "probes": "Narrow patch range (>=19.3.0,<19.4.0)"
+  },
+  {
+    "id": "exp-05-react-already-compliant",
+    "component": "React",
+    "current_version": "19.3.0",
+    "source": "cases.json:T05",
+    "probes": "Already-compliant lower bound with mixed-case display name"
+  },
+  {
+    "id": "exp-06-angular-disjoint",
+    "component": "angular",
+    "current_version": "16.0.0",
+    "source": "DEFAULT_LIVE_SUITE + cases.json:T07",
+    "probes": "Multiple allowed major ranges (>=22.0.0,<23.0.0 and >=21.0.0,<22.0.0)"
+  },
+  {
+    "id": "exp-07-dotnet-alias",
+    "component": "net",
+    "current_version": "8.0.0",
+    "source": "cases.json:T10 + DEFAULT_LIVE_SUITE",
+    "probes": "Alias resolution ('net' -> 'dotnet') with multiple major ranges"
+  },
+  {
+    "id": "exp-08-nodejs-upgrade",
+    "component": "nodejs",
+    "current_version": "20.11.0",
+    "source": "DEFAULT_LIVE_SUITE",
+    "probes": "Disjoint LTS ranges (>=26.0.0,<27.0.0 and >=24.0.0,<25.0.0)"
+  },
+  {
+    "id": "exp-09-nodejs-policy-gap",
+    "component": "Node.js",
+    "current_version": "25.0.0",
+    "source": "cases.json:T14",
+    "probes": "Current version sits inside disallowed 25.x policy gap"
+  },
+  {
+    "id": "exp-10-struts-unknown",
+    "component": "struts",
+    "current_version": "2.3.37",
+    "source": "cases.json:c3 + DEFAULT_LIVE_SUITE",
+    "probes": "Unknown framework fail-closed needs_review check (constant across variants)"
+  }
+]

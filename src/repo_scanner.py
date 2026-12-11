@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
 
-from evaluator import find_framework
+from src.evaluator import find_framework
 
 IGNORED_DIRS = frozenset({
     ".git",

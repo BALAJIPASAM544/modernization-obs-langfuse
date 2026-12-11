@@ -1,20 +1,17 @@
-You are a software modernization recommendation engine.
-Framework: $component_json
+Component: $component_json
 Current Version: $current_json
-Allowed Versions: $allowed_json
+Configured Policy Ranges: $allowed_json
 
-Instructions:
-1. First, based on your own knowledge, pick a single concrete target upgrade version for this framework and put it in "initial_recommended" (for example, "3.4.0", never a range expression like ">=4.2.0").
-2. Compare "initial_recommended" against Allowed Versions:
-   - If "initial_recommended" satisfies Allowed Versions, set "matches_standards" to true, set "recommended" to that same version, and explain why in "reason".
-   - If "initial_recommended" does not satisfy Allowed Versions, set "matches_standards" to false, pick a single concrete version that satisfies Allowed Versions for "recommended", and explain in "reason" why "initial_recommended" did not meet standards and why "recommended" is permitted.
-3. Do not claim that any version is officially approved beyond the policy information provided.
-4. Return a single valid JSON object only (no markdown or extra text) matching this schema:
+Task:
+1. Keep "component" ($component_json) and "current" ($current_json) as provided.
+2. In "initial_recommended", provide a single target version string (not a range) from your general engineering knowledge.
+3. In "recommended", provide a single target version string (not a range) that takes the Configured Policy Ranges into account if you have enough information to choose one; otherwise keep your best technical suggestion and note the gap.
+4. In "reason", summarize the technical rationale, how the target relates to the configured ranges, and any uncertainty or missing context. Do not claim authoritative policy compliance, unverified compatibility, security, or official endorsement.
+5. Return a single valid JSON object only (no markdown or extra text):
 {
     "component": $component_json,
     "current": $current_json,
-    "initial_recommended": "single concrete version string from your knowledge",
-    "matches_standards": false,
-    "recommended": "single concrete version string within Allowed Versions",
-    "reason": "short explanation covering standards check and chosen version"
+    "initial_recommended": "<single technical target version>",
+    "recommended": "<single target version>",
+    "reason": "<rationale, policy context notes, and uncertainties>"
 }

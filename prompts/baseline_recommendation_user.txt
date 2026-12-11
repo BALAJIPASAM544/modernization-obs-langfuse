@@ -1,17 +1,15 @@
-You are a software modernization recommendation engine.
-Framework: $component_json
+Component: $component_json
 Current Version: $current_json
 
-Instructions:
-1. Based on your own knowledge, pick a single concrete target upgrade version for this framework (for example, "3.4.0", never a range expression like ">=4.2.0").
-2. Put that version in both "initial_recommended" and "recommended", and set "matches_standards" to false because no organizational policy catalog was provided.
-3. Explain your recommendation briefly in "reason".
-4. Return a single valid JSON object only (no markdown or extra text) matching this schema:
+Task:
+1. Keep "component" ($component_json) and "current" ($current_json) as provided.
+2. Based on general engineering knowledge, suggest a single target version string (not a range) in "initial_recommended" and repeat that same target version in "recommended".
+3. In "reason", concisely explain why this upgrade makes technical sense and state any uncertainty or unverified assumptions (for example, missing compatibility, security, or organizational policy details). Do not invent release, compatibility, security, or official approval claims.
+4. Return a single valid JSON object only (no markdown or extra text):
 {
     "component": $component_json,
     "current": $current_json,
-    "initial_recommended": "single concrete version string from your knowledge",
-    "matches_standards": false,
-    "recommended": "same single concrete version string",
-    "reason": "short explanation of why you recommended this version"
+    "initial_recommended": "<single target version>",
+    "recommended": "<same target version>",
+    "reason": "<technical rationale and any uncertainties>"
 }

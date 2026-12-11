@@ -1,0 +1,966 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Modernization Compliance & Langfuse Tracing UI</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --surface: #12192e;
+      --surface-2: #18223d;
+      --border: #273458;
+      --text: #e6ecf8;
+      --muted: #9aa8c7;
+      --accent: #5b8cff;
+      --accent-hover: #4779f5;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --bad: #ef4444;
+      --info: #38bdf8;
+      --radius: 10px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+
+    .container {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 24px 20px 48px;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 22px;
+      padding-bottom: 18px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    h1 {
+      margin: 0 0 4px;
+      font-size: 1.45rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .subtitle {
+      margin: 0;
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+
+    .status-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 11px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      font-size: 0.82rem;
+      color: var(--text);
+      text-decoration: none;
+    }
+
+    a.pill:hover {
+      border-color: var(--accent);
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--muted);
+    }
+    .dot.ok { background: var(--ok); box-shadow: 0 0 8px rgba(34, 197, 94, 0.5); }
+    .dot.warn { background: var(--warn); }
+    .dot.bad { background: var(--bad); }
+
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+      gap: 20px;
+      align-items: start;
+    }
+
+    @media (max-width: 960px) {
+      .layout { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px 20px;
+    }
+
+    .card + .card {
+      margin-top: 18px;
+    }
+
+    .card-title {
+      margin: 0 0 14px;
+      font-size: 1rem;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .tabs {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 12px;
+      flex-wrap: wrap;
+    }
+
+    .tab-btn {
+      background: var(--surface-2);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 14px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .tab-btn.active {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    .field-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    @media (max-width: 600px) {
+      .field-grid { grid-template-columns: 1fr; }
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-bottom: 12px;
+    }
+
+    label {
+      font-size: 0.82rem;
+      color: var(--muted);
+      font-weight: 500;
+    }
+
+    input[type="text"],
+    select,
+    textarea {
+      width: 100%;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 11px;
+      font-size: 0.9rem;
+      font-family: inherit;
+    }
+
+    input:focus, select:focus, textarea:focus {
+      outline: none;
+      border-color: var(--accent);
+    }
+
+    .hint {
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    .checkbox-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.88rem;
+      color: var(--text);
+      margin: 6px 0 12px;
+      cursor: pointer;
+    }
+
+    .checkbox-row input {
+      width: 16px;
+      height: 16px;
+      accent-color: var(--accent);
+    }
+
+    .divider {
+      border: 0;
+      border-top: 1px solid var(--border);
+      margin: 14px 0;
+    }
+
+    .btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      margin-top: 12px;
+    }
+
+    .btn {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 15px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      cursor: pointer;
+      background: var(--surface-2);
+      color: var(--text);
+    }
+
+    .btn:hover:not(:disabled) {
+      border-color: var(--accent);
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: var(--accent-hover);
+    }
+
+    .btn-sm {
+      padding: 5px 10px;
+      font-size: 0.8rem;
+    }
+
+    .btn:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    .dep-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr auto;
+      gap: 8px;
+      margin-bottom: 8px;
+      align-items: center;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 0.76rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+
+    .badge-compliant { background: rgba(34, 197, 94, 0.16); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.35); }
+    .badge-non_compliant { background: rgba(239, 68, 68, 0.16); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.35); }
+    .badge-needs_review, .badge-warning { background: rgba(245, 158, 11, 0.16); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.35); }
+    .badge-error, .badge-failed { background: rgba(239, 68, 68, 0.22); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.45); }
+    .badge-queued, .badge-running { background: rgba(56, 189, 248, 0.16); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.35); }
+    .badge-completed { background: rgba(34, 197, 94, 0.16); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.35); }
+
+    .mono {
+      font-family: var(--mono);
+      font-size: 0.83rem;
+    }
+
+    .alert {
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-size: 0.86rem;
+      margin-top: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+    }
+
+    .alert-error {
+      border-color: rgba(239, 68, 68, 0.45);
+      background: rgba(239, 68, 68, 0.12);
+      color: #fecaca;
+    }
+
+    .summary-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+      gap: 10px;
+      margin: 12px 0;
+    }
+
+    .stat-box {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+    }
+
+    .stat-label {
+      font-size: 0.74rem;
+      color: var(--muted);
+      text-transform: uppercase;
+    }
+
+    .stat-value {
+      font-size: 1.15rem;
+      font-weight: 700;
+      margin-top: 2px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 10px;
+      font-size: 0.85rem;
+    }
+
+    th, td {
+      text-align: left;
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+
+    th {
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 0.78rem;
+      text-transform: uppercase;
+    }
+
+    .history-item {
+      width: 100%;
+      text-align: left;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      color: var(--text);
+      cursor: pointer;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 8px;
+    }
+
+    .history-item:hover, .history-item.active {
+      border-color: var(--accent);
+    }
+
+    .kv-list {
+      display: grid;
+      grid-template-columns: 155px 1fr;
+      gap: 6px 12px;
+      font-size: 0.86rem;
+      margin: 10px 0;
+    }
+
+    .kv-key { color: var(--muted); }
+    .kv-val { word-break: break-word; }
+
+    .spinner {
+      display: inline-block;
+      width: 12px;
+      height: 12px;
+      border: 2px solid rgba(125, 211, 252, 0.3);
+      border-top-color: #7dd3fc;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+      margin-right: 6px;
+      vertical-align: -1px;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>AI Modernization Compliance UI</h1>
+        <p class="subtitle">Submit modernization checks while Ollama inference, deterministic evaluation, and Langfuse tracing run in the background.</p>
+      </div>
+      <div class="status-bar" id="statusBar">
+        <span class="pill"><span class="dot"></span> Loading status...</span>
+      </div>
+    </header>
+
+    <div class="layout">
+      <div>
+        <div class="card">
+          <div class="card-title">
+            <span>Input Source</span>
+            <span class="hint" id="policyPackHint">Policy pack loading...</span>
+          </div>
+
+          <div class="tabs" role="tablist">
+            <button type="button" class="tab-btn active" data-tab="single">Single Component</button>
+            <button type="button" class="tab-btn" data-tab="repo">Repository Scan</button>
+            <button type="button" class="tab-btn" data-tab="project">Dependency List</button>
+          </div>
+
+          <!-- Single Component Tab -->
+          <div class="tab-panel active" id="tab-single">
+            <div class="field-grid">
+              <div class="field">
+                <label for="singleFrameworkSelect">Framework / Component</label>
+                <select id="singleFrameworkSelect"></select>
+              </div>
+              <div class="field">
+                <label for="singleVersion">Current Version</label>
+                <input type="text" id="singleVersion" value="2.5.0" placeholder="e.g. 2.5.0 or 2.3.12.RELEASE" />
+              </div>
+            </div>
+            <div class="field" id="customComponentWrap" style="display:none;">
+              <label for="singleCustomComponent">Custom Component Name</label>
+              <input type="text" id="singleCustomComponent" placeholder="e.g. django or struts" />
+            </div>
+            <div class="hint" id="allowedVersionsHint"></div>
+          </div>
+
+          <!-- Repository Scan Tab -->
+          <div class="tab-panel" id="tab-repo">
+            <div class="field">
+              <label for="repoTarget">Local Repository Path or Git URL</label>
+              <input type="text" id="repoTarget" placeholder="e.g. C:\path\to\repo or https://github.com/org/repo.git" />
+              <div class="hint">Scans manifest/config files only (pom.xml, build.gradle, package.json, .nvmrc, Dockerfile, *.csproj, global.json).</div>
+            </div>
+            <label class="checkbox-row">
+              <input type="checkbox" id="includeUnmapped" />
+              Include dependencies not defined in standards.json
+            </label>
+            <div class="btn-row">
+              <button type="button" class="btn" id="previewScanBtn">Preview Manifests Only</button>
+            </div>
+            <div id="scanPreviewBox"></div>
+          </div>
+
+          <!-- Dependency List Tab -->
+          <div class="tab-panel" id="tab-project">
+            <div class="btn-row" style="margin-top:0; margin-bottom:10px;">
+              <button type="button" class="btn btn-sm" id="addDepRowBtn">+ Add Dependency</button>
+              <button type="button" class="btn btn-sm" id="loadDefaultSuiteBtn">Load Default POC Suite</button>
+            </div>
+            <div id="depRows"></div>
+          </div>
+
+          <hr class="divider" />
+
+          <div class="card-title" style="margin-bottom:10px;">
+            <span>Langfuse Trace &amp; Policy Options</span>
+          </div>
+
+          <div class="field-grid">
+            <div class="field">
+              <label for="projectName">Project Name (optional)</label>
+              <input type="text" id="projectName" placeholder="e.g. billing-service" />
+            </div>
+            <div class="field">
+              <label for="sessionId">Langfuse Session ID (optional)</label>
+              <input type="text" id="sessionId" placeholder="Auto-generated if blank" />
+            </div>
+            <div class="field">
+              <label for="userId">User ID (optional)</label>
+              <input type="text" id="userId" placeholder="e.g. engineer@company.com" />
+            </div>
+            <div class="field">
+              <label for="environment">Tracing Environment (optional)</label>
+              <input type="text" id="environment" placeholder="e.g. local-poc" />
+            </div>
+          </div>
+
+          <label class="checkbox-row">
+            <input type="checkbox" id="includePolicyContext" checked />
+            Policy-guided mode (include allowed versions from standards.json in prompt)
+          </label>
+
+          <div class="btn-row">
+            <button type="button" class="btn btn-primary" id="submitRunBtn">Run in Background (Traced by Langfuse)</button>
+          </div>
+          <div id="formErrorBox"></div>
+        </div>
+      </div>
+
+      <div>
+        <div class="card">
+          <div class="card-title">
+            <span>Background Run &amp; Langfuse Trace</span>
+            <span id="jobStatusBadge"></span>
+          </div>
+          <div id="jobPanel">
+            <p class="subtitle">Submit an input on the left to start a background workflow run. Traces and scores are flushed directly to Langfuse.</p>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>Recent Runs</span>
+            <button type="button" class="btn btn-sm" id="refreshHistoryBtn">Refresh</button>
+          </div>
+          <div id="historyPanel">
+            <p class="subtitle">No runs submitted in this server session yet.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const state = {
+      activeTab: "single",
+      config: null,
+      activeJobId: null,
+      pollTimer: null,
+      runs: []
+    };
+
+    function escapeHtml(value) {
+      return String(value ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function statusBadgeHtml(status) {
+      const clean = String(status || "unknown");
+      const cls = "badge badge-" + clean.replace(/[^a-zA-Z0-9_-]/g, "");
+      const spinner = (clean === "queued" || clean === "running") ? '<span class="spinner"></span>' : "";
+      return `<span class="${cls}">${spinner}${escapeHtml(clean)}</span>`;
+    }
+
+    function setActiveTab(tabName) {
+      state.activeTab = tabName;
+      document.querySelectorAll(".tab-btn").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.tab === tabName);
+      });
+      document.querySelectorAll(".tab-panel").forEach((panel) => {
+        panel.classList.toggle("active", panel.id === "tab-" + tabName);
+      });
+      clearFormError();
+    }
+
+    document.querySelectorAll(".tab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => setActiveTab(btn.dataset.tab));
+    });
+
+    function showFormError(msg) {
+      document.getElementById("formErrorBox").innerHTML =
+        `<div class="alert alert-error">${escapeHtml(msg)}</div>`;
+    }
+
+    function clearFormError() {
+      document.getElementById("formErrorBox").innerHTML = "";
+    }
+
+    function addDependencyRow(name = "", version = "") {
+      const container = document.getElementById("depRows");
+      const row = document.createElement("div");
+      row.className = "dep-row";
+      row.innerHTML = `
+        <input type="text" class="dep-name" placeholder="Component (e.g. springboot)" value="${escapeHtml(name)}" />
+        <input type="text" class="dep-version" placeholder="Version (e.g. 2.5.0)" value="${escapeHtml(version)}" />
+        <button type="button" class="btn btn-sm remove-dep-btn" title="Remove">&times;</button>
+      `;
+      row.querySelector(".remove-dep-btn").addEventListener("click", () => {
+        if (container.children.length > 1) {
+          row.remove();
+        }
+      });
+      container.appendChild(row);
+    }
+
+    function setDependencyRows(items) {
+      const container = document.getElementById("depRows");
+      container.innerHTML = "";
+      (items && items.length ? items : [{ name: "springboot", version: "2.5.0" }]).forEach((item) => {
+        addDependencyRow(item.name || "", item.version || "");
+      });
+    }
+
+    function updateFrameworkHint() {
+      const select = document.getElementById("singleFrameworkSelect");
+      const customWrap = document.getElementById("customComponentWrap");
+      const hint = document.getElementById("allowedVersionsHint");
+      const val = select.value;
+      if (val === "__custom__") {
+        customWrap.style.display = "flex";
+        hint.textContent = "Custom components not in standards.json will evaluate as needs_review (fail-closed).";
+        return;
+      }
+      customWrap.style.display = "none";
+      const fw = (state.config?.frameworks || []).find((f) => f.id === val);
+      if (fw) {
+        hint.textContent = `Allowed policy ranges: ${fw.allowed_versions.join(", ") || "none configured"}`;
+      }
+    }
+
+    async function loadConfig() {
+      try {
+        const res = await fetch("/api/config");
+        const cfg = await res.json();
+        state.config = cfg;
+
+        const lf = cfg.langfuse || {};
+        const ol = cfg.ollama || {};
+        const lfDot = lf.enabled ? "ok" : "warn";
+        const lfLabel = lf.enabled ? `Langfuse Tracing: Active (${lf.environment})` : "Langfuse Tracing: Disabled";
+        const olDot = ol.reachable ? "ok" : "bad";
+        const olLabel = `Ollama (${ol.model}): ${ol.reachable ? "Online" : "Offline"}`;
+
+        document.getElementById("statusBar").innerHTML = `
+          <a class="pill" href="${escapeHtml(lf.base_url || "https://cloud.langfuse.com")}" target="_blank" rel="noopener noreferrer">
+            <span class="dot ${lfDot}"></span>
+            <span>${escapeHtml(lfLabel)} &#8599;</span>
+          </a>
+          <span class="pill">
+            <span class="dot ${olDot}"></span>
+            <span>${escapeHtml(olLabel)}</span>
+          </span>
+        `;
+
+        document.getElementById("policyPackHint").textContent =
+          `${cfg.policy_pack?.name || "Standards"} (${cfg.policy_pack?.status || "unknown"})`;
+
+        const envInput = document.getElementById("environment");
+        if (!envInput.value && lf.environment) {
+          envInput.placeholder = lf.environment;
+        }
+
+        const select = document.getElementById("singleFrameworkSelect");
+        select.innerHTML = "";
+        (cfg.frameworks || []).forEach((fw) => {
+          const opt = document.createElement("option");
+          opt.value = fw.id;
+          opt.textContent = `${fw.display_name} (${fw.id})`;
+          select.appendChild(opt);
+        });
+        const customOpt = document.createElement("option");
+        customOpt.value = "__custom__";
+        customOpt.textContent = "Other / Custom component...";
+        select.appendChild(customOpt);
+        select.addEventListener("change", updateFrameworkHint);
+        updateFrameworkHint();
+
+        setDependencyRows((cfg.default_suite || []).slice(0, 2));
+      } catch (err) {
+        document.getElementById("statusBar").innerHTML =
+          `<span class="pill"><span class="dot bad"></span> Failed to load config</span>`;
+      }
+    }
+
+    async function previewScan() {
+      clearFormError();
+      const repoTarget = document.getElementById("repoTarget").value.trim();
+      const includeUnmapped = document.getElementById("includeUnmapped").checked;
+      const box = document.getElementById("scanPreviewBox");
+      if (!repoTarget) {
+        showFormError("Enter a local repository path or Git URL first.");
+        return;
+      }
+      box.innerHTML = `<div class="alert"><span class="spinner"></span> Scanning manifests...</div>`;
+      try {
+        const res = await fetch("/api/scan", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ repo_target: repoTarget, include_unmapped: includeUnmapped })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          box.innerHTML = `<div class="alert alert-error">${escapeHtml(data.error || "Scan failed.")}</div>`;
+          return;
+        }
+        const depsHtml = (data.dependencies || []).map((d) =>
+          `<li><span class="mono">${escapeHtml(d.name)}</span> @ <span class="mono">${escapeHtml(d.version)}</span> <span class="hint">(${escapeHtml((d.sources || []).join(", "))})</span></li>`
+        ).join("") || "<li>None found</li>";
+
+        box.innerHTML = `
+          <div class="alert">
+            <div><strong>Project:</strong> ${escapeHtml(data.project_name)}</div>
+            <div><strong>Manifests scanned (${(data.manifests_scanned || []).length}):</strong> <span class="mono">${escapeHtml((data.manifests_scanned || []).join(", ") || "none")}</span></div>
+            <div><strong>Dependencies queued (${(data.dependencies || []).length}):</strong></div>
+            <ul style="margin:6px 0 0 18px; padding:0;">${depsHtml}</ul>
+          </div>
+        `;
+      } catch (err) {
+        box.innerHTML = `<div class="alert alert-error">${escapeHtml(err.message || "Scan error.")}</div>`;
+      }
+    }
+
+    function buildSubmissionPayload() {
+      const base = {
+        mode: state.activeTab,
+        project_name: document.getElementById("projectName").value.trim() || null,
+        session_id: document.getElementById("sessionId").value.trim() || null,
+        user_id: document.getElementById("userId").value.trim() || null,
+        environment: document.getElementById("environment").value.trim() || null,
+        include_policy_context: document.getElementById("includePolicyContext").checked
+      };
+
+      if (state.activeTab === "single") {
+        const selectVal = document.getElementById("singleFrameworkSelect").value;
+        const component = selectVal === "__custom__"
+          ? document.getElementById("singleCustomComponent").value.trim()
+          : selectVal;
+        const currentVersion = document.getElementById("singleVersion").value.trim();
+        return { ...base, component, current_version: currentVersion };
+      }
+
+      if (state.activeTab === "repo") {
+        return {
+          ...base,
+          repo_target: document.getElementById("repoTarget").value.trim(),
+          include_unmapped: document.getElementById("includeUnmapped").checked
+        };
+      }
+
+      const dependencies = [];
+      document.querySelectorAll("#depRows .dep-row").forEach((row) => {
+        const name = row.querySelector(".dep-name").value.trim();
+        const version = row.querySelector(".dep-version").value.trim();
+        if (name || version) {
+          dependencies.push({ name, version });
+        }
+      });
+      return { ...base, dependencies };
+    }
+
+    function renderSingleResult(result) {
+      const rec = result.recommendation || {};
+      const ev = result.evaluation || {};
+      const tel = result.telemetry || {};
+      const violated = (ev.violatedRules || []).map((v) => v.ruleId || v.title).filter(Boolean);
+
+      return `
+        <div class="kv-list">
+          <div class="kv-key">Outcome</div>
+          <div class="kv-val">${statusBadgeHtml(result.status)}</div>
+          <div class="kv-key">Framework</div>
+          <div class="kv-val mono">${escapeHtml(result.framework)} (${escapeHtml(result.current_version)})</div>
+          <div class="kv-key">Initial Rec</div>
+          <div class="kv-val mono">${escapeHtml(rec.initial_recommended || "-")}</div>
+          <div class="kv-key">Recommended</div>
+          <div class="kv-val mono">${escapeHtml(rec.recommended || "-")}</div>
+          <div class="kv-key">Permitted Alt</div>
+          <div class="kv-val mono">${escapeHtml(ev.permittedAlternative || "-")}</div>
+          <div class="kv-key">Violated Rules</div>
+          <div class="kv-val mono">${escapeHtml(violated.join(", ") || "None")}</div>
+          <div class="kv-key">Reason</div>
+          <div class="kv-val">${escapeHtml(ev.reason || result.error || rec.reason || "-")}</div>
+          <div class="kv-key">Prompt</div>
+          <div class="kv-val mono">${escapeHtml(tel.prompt_source || "-")} ${escapeHtml(tel.llm_prompt_version || "")}</div>
+          <div class="kv-key">Latency / Tokens</div>
+          <div class="kv-val mono">${escapeHtml(tel.total_latency_ms ?? "-")} ms | tokens: ${escapeHtml(tel.llm_total_tokens ?? "-")}</div>
+        </div>
+      `;
+    }
+
+    function renderProjectResult(result) {
+      const s = result.summary || {};
+      const scan = result.scan || null;
+      const rowsHtml = (result.results || []).map((item) => {
+        const rec = item.recommendation || {};
+        const ev = item.evaluation || {};
+        const violated = (ev.violatedRules || []).map((v) => v.ruleId).filter(Boolean);
+        return `
+          <tr>
+            <td class="mono">${escapeHtml(item.framework)}<br><span class="hint">${escapeHtml(item.current_version)}</span></td>
+            <td class="mono">${escapeHtml(rec.recommended || "-")}<br><span class="hint">init: ${escapeHtml(rec.initial_recommended || "-")}</span></td>
+            <td>${statusBadgeHtml(item.status)}</td>
+            <td>
+              <div>${escapeHtml(ev.reason || item.error || "-")}</div>
+              ${violated.length ? `<div class="hint mono">Violated: ${escapeHtml(violated.join(", "))}</div>` : ""}
+            </td>
+          </tr>
+        `;
+      }).join("");
+
+      const scanInfo = scan
+        ? `<div class="alert"><strong>Scanned Manifests:</strong> <span class="mono">${escapeHtml((scan.manifests_scanned || []).join(", ") || "none")}</span></div>`
+        : "";
+
+      return `
+        <div class="summary-grid">
+          <div class="stat-box"><div class="stat-label">Project Status</div><div class="stat-value">${statusBadgeHtml(result.status)}</div></div>
+          <div class="stat-box"><div class="stat-label">Total</div><div class="stat-value">${escapeHtml(s.total ?? 0)}</div></div>
+          <div class="stat-box"><div class="stat-label">Compliant</div><div class="stat-value" style="color:#4ade80">${escapeHtml(s.compliant ?? 0)}</div></div>
+          <div class="stat-box"><div class="stat-label">Non-Compliant</div><div class="stat-value" style="color:#f87171">${escapeHtml(s.non_compliant ?? 0)}</div></div>
+          <div class="stat-box"><div class="stat-label">Needs Review</div><div class="stat-value" style="color:#fbbf24">${escapeHtml((s.needs_review ?? 0) + (s.warning ?? 0))}</div></div>
+        </div>
+        ${scanInfo}
+        <table>
+          <thead>
+            <tr><th>Component</th><th>Target</th><th>Status</th><th>Details</th></tr>
+          </thead>
+          <tbody>${rowsHtml || '<tr><td colspan="4">No dependencies evaluated.</td></tr>'}</tbody>
+        </table>
+      `;
+    }
+
+    function renderJob(job) {
+      document.getElementById("jobStatusBadge").innerHTML = statusBadgeHtml(job.status);
+      const lf = job.langfuse || {};
+      const lfMsg = lf.enabled
+        ? `Tracing active in background -> <a href="${escapeHtml(lf.base_url)}" target="_blank" rel="noopener noreferrer" style="color:#7dd3fc;">Open Langfuse (${escapeHtml(job.environment)}) &#8599;</a>`
+        : "Langfuse tracing is disabled in .env (workflow still runs locally).";
+
+      let bodyHtml = `
+        <div class="kv-list">
+          <div class="kv-key">Job / Mode</div>
+          <div class="kv-val mono">${escapeHtml(job.job_id)} (${escapeHtml(job.mode)})</div>
+          <div class="kv-key">Input</div>
+          <div class="kv-val mono">${escapeHtml(job.input_summary)}</div>
+          <div class="kv-key">Langfuse Session</div>
+          <div class="kv-val mono">${escapeHtml(job.session_id)}</div>
+          <div class="kv-key">Langfuse Status</div>
+          <div class="kv-val">${lfMsg}</div>
+          <div class="kv-key">Elapsed</div>
+          <div class="kv-val mono">${job.elapsed_ms != null ? escapeHtml(job.elapsed_ms + " ms") : "Running in background..."}</div>
+        </div>
+      `;
+
+      if (job.status === "failed") {
+        bodyHtml += `<div class="alert alert-error">${escapeHtml(job.error || "Background job failed.")}</div>`;
+      } else if (job.status === "completed" && job.result) {
+        bodyHtml += `<hr class="divider" />`;
+        bodyHtml += Array.isArray(job.result.results)
+          ? renderProjectResult(job.result)
+          : renderSingleResult(job.result);
+      }
+
+      document.getElementById("jobPanel").innerHTML = bodyHtml;
+    }
+
+    async function refreshHistory() {
+      try {
+        const res = await fetch("/api/runs");
+        const data = await res.json();
+        state.runs = data.runs || [];
+        const panel = document.getElementById("historyPanel");
+        if (!state.runs.length) {
+          panel.innerHTML = `<p class="subtitle">No runs submitted in this server session yet.</p>`;
+          return;
+        }
+        panel.innerHTML = "";
+        state.runs.forEach((run) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "history-item" + (run.job_id === state.activeJobId ? " active" : "");
+          btn.innerHTML = `
+            <div>
+              <div class="mono">${escapeHtml(run.input_summary)}</div>
+              <div class="hint">session: <span class="mono">${escapeHtml(run.session_id)}</span> | mode: ${escapeHtml(run.mode)}</div>
+            </div>
+            <div>${statusBadgeHtml(run.outcome_status || run.status)}</div>
+          `;
+          btn.addEventListener("click", () => selectJob(run.job_id));
+          panel.appendChild(btn);
+        });
+      } catch (err) {
+        // Ignore transient polling errors
+      }
+    }
+
+    async function pollJob(jobId) {
+      if (state.pollTimer) {
+        clearTimeout(state.pollTimer);
+        state.pollTimer = null;
+      }
+      try {
+        const res = await fetch(`/api/runs/${encodeURIComponent(jobId)}`);
+        if (!res.ok) return;
+        const job = await res.json();
+        if (state.activeJobId === jobId) {
+          renderJob(job);
+        }
+        await refreshHistory();
+        if (job.status === "queued" || job.status === "running") {
+          state.pollTimer = setTimeout(() => pollJob(jobId), 900);
+        }
+      } catch (err) {
+        state.pollTimer = setTimeout(() => pollJob(jobId), 1500);
+      }
+    }
+
+    async function selectJob(jobId) {
+      state.activeJobId = jobId;
+      await pollJob(jobId);
+    }
+
+    async function submitRun() {
+      clearFormError();
+      const btn = document.getElementById("submitRunBtn");
+      const payload = buildSubmissionPayload();
+      btn.disabled = true;
+      try {
+        const res = await fetch("/api/runs", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showFormError(data.error || "Failed to submit run.");
+          return;
+        }
+        state.activeJobId = data.job_id;
+        renderJob(data);
+        await refreshHistory();
+        pollJob(data.job_id);
+      } catch (err) {
+        showFormError(err.message || "Network error submitting run.");
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    document.getElementById("previewScanBtn").addEventListener("click", previewScan);
+    document.getElementById("addDepRowBtn").addEventListener("click", () => addDependencyRow());
+    document.getElementById("loadDefaultSuiteBtn").addEventListener("click", () => {
+      setDependencyRows(state.config?.default_suite || []);
+    });
+    document.getElementById("submitRunBtn").addEventListener("click", submitRun);
+    document.getElementById("refreshHistoryBtn").addEventListener("click", refreshHistory);
+
+    loadConfig();
+    refreshHistory();
+  </script>
+</body>
+</html>

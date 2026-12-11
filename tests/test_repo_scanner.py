@@ -6,9 +6,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from evaluator import check_recommendation
-from modernization_workflow import run_repo_modernization_workflow
-from repo_scanner import is_git_url, scan_repository
+from src.evaluator import check_recommendation
+from src.modernization_workflow import run_repo_modernization_workflow
+from src.repo_scanner import is_git_url, scan_repository
 
 
 class RepoScannerTests(unittest.TestCase):
@@ -163,8 +163,8 @@ class RepoScannerTests(unittest.TestCase):
                     "reason": "Selected 4.2.0 from allowed versions.",
                 }
 
-            with patch("modernization_workflow._get_langfuse_client", return_value=None), patch(
-                "modernization_workflow.generate_recommendation", side_effect=fake_llm
+            with patch("src.modernization_workflow._get_langfuse_client", return_value=None), patch(
+                "src.modernization_workflow.generate_recommendation", side_effect=fake_llm
             ):
                 res = run_repo_modernization_workflow(str(root))
 

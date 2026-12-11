@@ -1,0 +1,246 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 780" width="1440" height="780">
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+      <polygon points="0 0, 10 3.5, 0 7" fill="#334155" />
+    </marker>
+    <marker id="arrow-dashed" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+      <polygon points="0 0, 10 3.5, 0 7" fill="#6366F1" />
+    </marker>
+    <marker id="arrow-amber" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+      <polygon points="0 0, 10 3.5, 0 7" fill="#B45309" />
+    </marker>
+    <marker id="arrow-red" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+      <polygon points="0 0, 10 3.5, 0 7" fill="#B91C1C" />
+    </marker>
+    <marker id="arrow-bidir-start" markerWidth="10" markerHeight="7" refX="1" refY="3.5" orient="auto">
+      <polygon points="10 0, 0 3.5, 10 7" fill="#334155" />
+    </marker>
+  </defs>
+
+  <!-- Slide-Friendly Canvas -->
+  <rect x="0" y="0" width="1440" height="780" fill="#FFFFFF" />
+
+  <!-- Title Header -->
+  <text x="40" y="44" font-family="Segoe UI, Arial, sans-serif" font-size="22" font-weight="700" fill="#0F172A">
+    AI Modernization Compliance &amp; Langfuse Observability POC — System Architecture
+  </text>
+  <text x="40" y="68" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="400" fill="#475569">
+    Decoupled Architecture: Probabilistic LLM Recommendations (Ollama) + Deterministic Policy Authority (Python) + Decision Observability (Langfuse)
+  </text>
+  <rect x="1165" y="28" width="235" height="32" rx="6" fill="#FEF3C7" stroke="#F59E0B" stroke-width="1.2" />
+  <text x="1282.5" y="48" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12" font-weight="600" fill="#92400E">
+    Status: Local POC | Policy: Proposed
+  </text>
+
+  <!-- ==================== 5. LANGFUSE OBSERVABILITY BAND (TOP) ==================== -->
+  <rect x="40" y="92" width="1360" height="124" rx="10" fill="#EEF2FF" stroke="#818CF8" stroke-width="1.5" />
+  <text x="60" y="118" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="700" fill="#3730A3">
+    5. LANGFUSE OBSERVABILITY &amp; TELEMETRY LAYER (Fail-Open OTel Instrumentation)
+  </text>
+
+  <!-- Redaction Box -->
+  <rect x="60" y="134" width="290" height="66" rx="8" fill="#FFFFFF" stroke="#6366F1" stroke-width="1.5" />
+  <text x="205" y="160" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="700" fill="#1E1B4B">
+    Telemetry Redaction Gate
+  </text>
+  <text x="205" y="180" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#4338CA">
+    _redact_for_telemetry() — strips secrets
+  </text>
+
+  <!-- Langfuse Platform Box -->
+  <rect x="410" y="134" width="970" height="66" rx="8" fill="#FFFFFF" stroke="#4F46E5" stroke-width="1.8" />
+  <text x="895" y="158" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="700" fill="#1E1B4B">
+    Langfuse (Traces, Nested Spans, Sessions, Prompt Registry &amp; Evaluation Scores)
+  </text>
+  <text x="895" y="180" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#3730A3">
+    Spans: init → policy lookup → ollama-recommendation (attempts/retries, tokens, TTFT) → evaluator   |   Scores: end_to_end_compliant, workflow_error, llm_retries, Stage B/C/E
+  </text>
+
+  <line x1="350" y1="167" x2="408" y2="167" stroke="#6366F1" stroke-width="1.8" marker-end="url(#arrow-dashed)" />
+
+  <!-- ==================== 1. ENTRY POINTS & DISCOVERY ==================== -->
+  <rect x="40" y="246" width="260" height="444" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5" />
+  <text x="58" y="272" font-family="Segoe UI, Arial, sans-serif" font-size="13.5" font-weight="700" fill="#0F172A">
+    1. Entry Points &amp; Discovery
+  </text>
+
+  <rect x="58" y="294" width="224" height="68" rx="8" fill="#FFFFFF" stroke="#64748B" stroke-width="1.4" />
+  <text x="170" y="320" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="700" fill="#0F172A">CLI Runner</text>
+  <text x="170" y="340" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#475569">run_poc.py (mock, scan, live,</text>
+  <text x="170" y="354" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#475569">compare, quality-cycle, publish)</text>
+
+  <rect x="58" y="382" width="224" height="64" rx="8" fill="#FFFFFF" stroke="#64748B" stroke-width="1.4" />
+  <text x="170" y="408" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="700" fill="#0F172A">Local Web UI</text>
+  <text x="170" y="428" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#475569">run_ui.py + src/ui_server.py</text>
+  <text x="170" y="441" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#64748B">ui/index.html (background tracing)</text>
+
+  <rect x="58" y="466" width="224" height="68" rx="8" fill="#FFFFFF" stroke="#64748B" stroke-width="1.4" />
+  <text x="170" y="492" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="700" fill="#0F172A">A/B Experiment Runner</text>
+  <text x="170" y="512" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#475569">run_prompt_experiment.py</text>
+  <text x="170" y="526" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#64748B">data/experiment_cases.json</text>
+
+  <rect x="58" y="564" width="224" height="104" rx="8" fill="#EFF6FF" stroke="#3B82F6" stroke-width="1.4" />
+  <text x="170" y="590" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="700" fill="#1E3A8A">Repo Manifest Scanner</text>
+  <text x="170" y="610" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#1D4ED8">src/repo_scanner.py</text>
+  <text x="170" y="630" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#334155">Local path or Git URL:</text>
+  <text x="170" y="646" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#334155">pom.xml, Gradle, package.json,</text>
+  <text x="170" y="660" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#334155">.csproj, Dockerfile</text>
+
+  <!-- ==================== 2. WORKFLOW & POLICY-FIRST GATE ==================== -->
+  <rect x="336" y="246" width="310" height="444" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5" />
+  <text x="354" y="272" font-family="Segoe UI, Arial, sans-serif" font-size="13.5" font-weight="700" fill="#0F172A">
+    2. Workflow &amp; Policy-First Gate
+  </text>
+
+  <rect x="358" y="294" width="266" height="72" rx="8" fill="#FFFFFF" stroke="#0284C7" stroke-width="1.6" />
+  <text x="491" y="320" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="700" fill="#0C4A6E">Workflow Orchestrator</text>
+  <text x="491" y="340" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#0369A1">src/modernization_workflow.py</text>
+  <text x="491" y="356" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#475569">Input validation, spans, sessions, scoring</text>
+
+  <!-- Policy Store -->
+  <rect x="358" y="394" width="266" height="82" rx="8" fill="#FFFBEB" stroke="#D97706" stroke-width="1.5" />
+  <text x="491" y="418" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="700" fill="#78350F">Advisory Standards Config</text>
+  <text x="491" y="438" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#92400E">config/standards.json</text>
+  <text x="491" y="456" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#78350F">org-modernization-baseline (status: proposed)</text>
+  <text x="491" y="470" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="10.5" fill="#92400E">Spring Boot, React, Angular, .NET, Node.js</text>
+
+  <!-- Gate Diamond-like Decision Box -->
+  <rect x="358" y="502" width="266" height="72" rx="8" fill="#FFFFFF" stroke="#334155" stroke-width="1.5" />
+  <text x="491" y="527" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="700" fill="#0F172A">Framework &amp; Policy Lookup</text>
+  <text x="491" y="546" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#475569">find_framework() + allowlist check</text>
+  <text x="491" y="562" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#64748B">Resolves aliases (e.g., net → dotnet)</text>
+
+  <!-- Fail-Closed Box -->
+  <rect x="358" y="600" width="266" height="70" rx="8" fill="#FEF3C7" stroke="#D97706" stroke-width="1.6" />
+  <text x="491" y="624" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="700" fill="#92400E">Fail-Closed Gate (LLM Skipped)</text>
+  <text x="491" y="643" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#B45309">status = "needs_review"</text>
+  <text x="491" y="658" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#92400E">Triggered on unknown stack (e.g., struts)</text>
+
+  <!-- Internal Gate Arrows -->
+  <line x1="491" y1="366" x2="491" y2="392" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)" />
+  <line x1="491" y1="476" x2="491" y2="500" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)" />
+  <line x1="491" y1="574" x2="491" y2="598" stroke="#B45309" stroke-width="1.6" marker-end="url(#arrow-amber)" />
+  <text x="500" y="590" font-family="Segoe UI, Arial, sans-serif" font-size="10.5" font-weight="600" fill="#B45309">Unknown</text>
+
+  <!-- ==================== 3. LOCAL LLM GENERATION ==================== -->
+  <rect x="682" y="246" width="330" height="444" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5" />
+  <text x="700" y="272" font-family="Segoe UI, Arial, sans-serif" font-size="13.5" font-weight="700" fill="#0F172A">
+    3. Local AI Recommendation
+  </text>
+
+  <rect x="704" y="294" width="286" height="90" rx="8" fill="#FFFFFF" stroke="#0D9488" stroke-width="1.5" />
+  <text x="847" y="319" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="700" fill="#134E4A">Prompt Templates &amp; Variants</text>
+  <text x="847" y="339" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#0F766E">Langfuse Prompt Registry or local prompts/</text>
+  <text x="847" y="357" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#334155">• baseline (unguided)  • production (guided)</text>
+  <text x="847" y="372" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#334155">• variants/candidate (grounded/uncertainty)</text>
+
+  <rect x="704" y="414" width="286" height="92" rx="8" fill="#FFFFFF" stroke="#0D9488" stroke-width="1.6" />
+  <text x="847" y="440" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="700" fill="#134E4A">Ollama Client &amp; Schema Gate</text>
+  <text x="847" y="460" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#0F766E">src/ollama_client.py</text>
+  <text x="847" y="478" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#334155">Enforces RESPONSE_SCHEMA JSON fields</text>
+  <text x="847" y="494" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#334155">Streaming TTFT, usage metrics &amp; max_retries</text>
+
+  <rect x="704" y="538" width="286" height="74" rx="8" fill="#CCFBF1" stroke="#0F766E" stroke-width="1.6" />
+  <text x="847" y="564" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="700" fill="#115E59">Local Ollama Inference</text>
+  <text x="847" y="584" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12" font-weight="600" fill="#0F766E">qwen2.5-coder:3b (temperature=0)</text>
+  <text x="847" y="601" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#134E4A">http://localhost:11434/api/chat</text>
+
+  <rect x="704" y="630" width="286" height="42" rx="6" fill="#FEE2E2" stroke="#DC2626" stroke-width="1.2" />
+  <text x="847" y="655" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#991B1B">
+    Timeout / Invalid JSON → status = "error"
+  </text>
+
+  <line x1="847" y1="384" x2="847" y2="412" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)" />
+  <line x1="847" y1="508" x2="847" y2="536" stroke="#334155" stroke-width="1.5" marker-start="url(#arrow-bidir-start)" marker-end="url(#arrow)" />
+
+  <!-- ==================== 4. DETERMINISTIC VERIFICATION & OUTPUTS ==================== -->
+  <rect x="1048" y="246" width="352" height="444" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5" />
+  <text x="1066" y="272" font-family="Segoe UI, Arial, sans-serif" font-size="13.5" font-weight="700" fill="#0F172A">
+    4. Deterministic Verification &amp; Outputs
+  </text>
+
+  <rect x="1070" y="294" width="308" height="106" rx="8" fill="#ECFDF5" stroke="#059669" stroke-width="1.8" />
+  <text x="1224" y="319" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13.5" font-weight="700" fill="#064E3B">
+    Deterministic Evaluator (Final Authority)
+  </text>
+  <text x="1224" y="339" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#047857">
+    src/evaluator.py (v1.1.0)
+  </text>
+  <text x="1224" y="358" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#065F46">• PEP 440 Version / SpecifierSet range check</text>
+  <text x="1224" y="374" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#065F46">• Secret &amp; unsafe code pattern detection</text>
+  <text x="1224" y="390" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#065F46">• Emits rule IDs, evidence &amp; audit metadata</text>
+
+  <rect x="1070" y="424" width="308" height="106" rx="8" fill="#FFFFFF" stroke="#059669" stroke-width="1.4" />
+  <text x="1224" y="449" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="700" fill="#064E3B">
+    Stage B/C/E Quality Evaluators
+  </text>
+  <text x="1224" y="468" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#047857">
+    src/stage_evaluators.py (data/stage_payloads.json)
+  </text>
+  <text x="1224" y="487" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#334155">1. scope_compliance  2. evidence_grounding</text>
+  <text x="1224" y="503" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#334155">3. dependency_confidence  4. standards_adherence</text>
+  <text x="1224" y="519" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#334155">5. validation_outcome (Stage E sample checks)</text>
+
+  <rect x="1070" y="554" width="308" height="114" rx="8" fill="#FFFFFF" stroke="#334155" stroke-width="1.5" />
+  <text x="1224" y="580" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="700" fill="#0F172A">
+    Structured Outputs &amp; Reports
+  </text>
+  <text x="1224" y="601" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">
+    Verdict: compliant | non_compliant | needs_review | error
+  </text>
+  <text x="1224" y="621" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#475569">
+    Experiment Reports: reports/ (JSON, CSV, Markdown)
+  </text>
+  <text x="1224" y="640" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#475569">
+    e.g., prompt-exp-live-01 (Baseline 90% vs. Candidate 70%)
+  </text>
+  <text x="1224" y="657" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="10.5" font-style="italic" fill="#64748B">
+    Decision support only — no autonomous repo edits
+  </text>
+
+  <line x1="1224" y1="400" x2="1224" y2="422" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)" />
+  <line x1="1224" y1="530" x2="1224" y2="552" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)" />
+
+  <!-- ==================== CROSS-STAGE FLOW ARROWS ==================== -->
+  <!-- Entry -> Orchestrator -->
+  <line x1="282" y1="330" x2="356" y2="330" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)" />
+  <path d="M 282 414 L 314 414 L 314 338 L 356 338" fill="none" stroke="#334155" stroke-width="1.4" marker-end="url(#arrow)" />
+  <path d="M 282 500 L 322 500 L 322 346 L 356 346" fill="none" stroke="#334155" stroke-width="1.4" marker-end="url(#arrow)" />
+  <path d="M 282 616 L 328 616 L 328 354 L 356 354" fill="none" stroke="#334155" stroke-width="1.4" marker-end="url(#arrow)" />
+
+  <!-- Policy Gate -> Ollama Client (Resolved policy) -->
+  <path d="M 624 538 L 664 538 L 664 460 L 702 460" fill="none" stroke="#334155" stroke-width="1.7" marker-end="url(#arrow)" />
+  <rect x="626" y="485" width="74" height="22" rx="4" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1" />
+  <text x="663" y="500" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="10.5" font-weight="600" fill="#0F172A">Resolved</text>
+
+  <!-- Ollama Client -> Deterministic Evaluator (Valid JSON) -->
+  <path d="M 990 452 L 1030 452 L 1030 348 L 1068 348" fill="none" stroke="#334155" stroke-width="1.7" marker-end="url(#arrow)" />
+  <rect x="992" y="388" width="76" height="22" rx="4" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1" />
+  <text x="1030" y="403" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="10.5" font-weight="600" fill="#047857">Valid JSON</text>
+
+  <!-- Ollama Error -> Client error box -->
+  <path d="M 704 480 L 690 480 L 690 651 L 702 651" fill="none" stroke="#B91C1C" stroke-width="1.4" marker-end="url(#arrow-red)" />
+
+  <!-- ==================== TELEMETRY ARROWS TO LANGFUSE ==================== -->
+  <!-- Orchestrator -> Redaction -->
+  <path d="M 491 294 L 491 232 L 205 232 L 205 202" fill="none" stroke="#6366F1" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#arrow-dashed)" />
+  <!-- Prompts/Ollama -> Langfuse -->
+  <line x1="847" y1="294" x2="847" y2="202" stroke="#6366F1" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#arrow-dashed)" />
+  <!-- Evaluator -> Langfuse -->
+  <line x1="1224" y1="294" x2="1224" y2="202" stroke="#6366F1" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#arrow-dashed)" />
+
+  <!-- Footer Legend -->
+  <rect x="40" y="710" width="1360" height="46" rx="8" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.2" />
+  <line x1="65" y1="733" x2="105" y2="733" stroke="#334155" stroke-width="1.8" marker-end="url(#arrow)" />
+  <text x="115" y="737" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#334155">Execution / Data Flow</text>
+
+  <line x1="275" y1="733" x2="315" y2="733" stroke="#6366F1" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#arrow-dashed)" />
+  <text x="325" y="737" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#3730A3">Redacted Telemetry, Spans &amp; Scores to Langfuse</text>
+
+  <line x1="635" y1="733" x2="675" y2="733" stroke="#B45309" stroke-width="1.8" marker-end="url(#arrow-amber)" />
+  <text x="685" y="737" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#92400E">Fail-Closed Path (needs_review)</text>
+
+  <text x="1380" y="737" text-anchor="end" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#64748B">
+    Generated from POC codebase (docs/poc-architecture-updated.svg)
+  </text>
+</svg>

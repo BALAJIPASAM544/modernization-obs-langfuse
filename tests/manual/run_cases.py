@@ -1,10 +1,15 @@
 
 import json
 from pathlib import Path
+import sys
 
-from evaluator import check_recommendation
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 
-CASES_PATH = Path(__file__).with_name("cases.json")
+from src.evaluator import check_recommendation
+
+CASES_PATH = PROJECT_ROOT / "data" / "cases.json"
 
 with CASES_PATH.open(encoding="utf-8") as file:
     cases = json.load(file)

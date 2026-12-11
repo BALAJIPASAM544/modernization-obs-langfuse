@@ -11,7 +11,7 @@ import requests
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.version import InvalidVersion, Version
 
-from evaluator import (
+from src.evaluator import (
     CODE_FIELDS,
     EVALUATOR_VERSION,
     SECRET_PATTERNS,
@@ -19,13 +19,14 @@ from evaluator import (
     check_recommendation,
     find_framework,
 )
-from ollama_client import (
+from src.ollama_client import (
     MODEL_NAME,
     build_langfuse_chat_prompt_payload,
     generate_recommendation,
     generate_recommendation_with_metrics,
 )
-from repo_scanner import scan_repository
+from src.repo_scanner import scan_repository
+from src.stage_evaluators import evaluate_modernization_payload
 
 _DEFAULT_GENERATE_RECOMMENDATION = generate_recommendation
 DEFAULT_GUIDED_PROMPT_NAME = "modernization-recommendation"
@@ -123,6 +124,7 @@ def publish_prompt_to_langfuse(
     prompt_name=None,
     labels=None,
     commit_message=None,
+    prompt_variant=None,
 ):
     """Publish local prompt template files to Langfuse Prompt Management as a chat prompt."""
     lf = _get_langfuse_client()
@@ -135,7 +137,10 @@ def publish_prompt_to_langfuse(
         include_policy_context=include_policy_context,
         prompt_name=prompt_name,
     )
-    payload = build_langfuse_chat_prompt_payload(include_policy_context=include_policy_context)
+    payload = build_langfuse_chat_prompt_payload(
+        include_policy_context=include_policy_context,
+        prompt_variant=prompt_variant,
+    )
     effective_labels = list(labels) if labels else ["production"]
     return lf.create_prompt(
         name=target_name,
@@ -153,9 +158,14 @@ def _resolve_langfuse_prompt(
     prompt_name=None,
     prompt_version=None,
     prompt_label=None,
+    prompt_variant=None,
 ):
     """Fetch a prompt from Langfuse Prompt Management, bootstrapping once if missing."""
     if lf is None:
+        return None
+
+    # Local named prompt variants run from prompts/variants/ unless a Langfuse prompt is explicitly targeted.
+    if prompt_variant is not None and not (prompt_name or prompt_version is not None or prompt_label):
         return None
 
     target_name = _get_langfuse_prompt_name(
@@ -548,6 +558,8 @@ def _finalize_result(
     project_name=None,
     session_id=None,
     user_id=None,
+    include_telemetry=False,
+    experiment_metadata=None,
 ):
     """Record the final-workflow-result span, update the root trace, and return result."""
     total_latency_ms = round((time.perf_counter() - total_start) * 1000, 2)
@@ -655,8 +667,20 @@ def _finalize_result(
             **llm_summary_meta,
             **group_meta,
             **governance_meta,
+            **(experiment_metadata if isinstance(experiment_metadata, dict) else {}),
         },
     )
+    if include_telemetry:
+        result = dict(result)
+        result["telemetry"] = {
+            **latency_metadata,
+            **llm_summary_meta,
+            **governance_meta,
+            "model": MODEL_NAME,
+            "prompt_source": llm_metrics.get("prompt_source") if isinstance(llm_metrics, dict) else None,
+            "usage_details": llm_metrics.get("usage_details") if isinstance(llm_metrics, dict) else None,
+            "cost_details": llm_metrics.get("cost_details") if isinstance(llm_metrics, dict) else None,
+        }
     return result
 
 
@@ -670,6 +694,7 @@ def _execute_modernization_steps(
     prompt_name=None,
     prompt_version=None,
     prompt_label=None,
+    prompt_variant=None,
 ):
     """Run validation, policy lookup, LLM recommendation, and deterministic evaluation."""
     # Step 1: Workflow initialization & input validation
@@ -838,6 +863,7 @@ def _execute_modernization_steps(
         prompt_name=prompt_name,
         prompt_version=prompt_version,
         prompt_label=prompt_label,
+        prompt_variant=prompt_variant,
     )
     resolved_prompt_name = (
         prompt_client.name
@@ -872,13 +898,16 @@ def _execute_modernization_steps(
     with _start_observation(lf, **gen_span_kwargs) as gen_span:
         try:
             if generate_recommendation is _DEFAULT_GENERATE_RECOMMENDATION:
-                generated = generate_recommendation_with_metrics(
-                    component=framework_key,
-                    current_version=clean_version,
-                    allowed_versions=allowed_versions if include_policy_context else None,
-                    include_policy_context=include_policy_context,
-                    prompt_client=prompt_client,
-                )
+                gen_call_kwargs = {
+                    "component": framework_key,
+                    "current_version": clean_version,
+                    "allowed_versions": allowed_versions if include_policy_context else None,
+                    "include_policy_context": include_policy_context,
+                    "prompt_client": prompt_client,
+                }
+                if prompt_variant is not None:
+                    gen_call_kwargs["prompt_variant"] = prompt_variant
+                generated = generate_recommendation_with_metrics(**gen_call_kwargs)
                 recommendation = generated["recommendation"]
                 llm_metrics = generated["metrics"]
             else:
@@ -918,10 +947,11 @@ def _execute_modernization_steps(
                 "attempts": llm_metrics["attempts"],
                 "retries": llm_metrics["retries"],
                 "initial_recommended": recommendation.get("initial_recommended"),
-                "matches_standards": recommendation.get("matches_standards"),
                 "prompt_name": resolved_prompt_name,
                 "prompt_source": llm_metrics["prompt_source"],
             }
+            if "matches_standards" in recommendation:
+                gen_meta["matches_standards"] = recommendation["matches_standards"]
             if prompt_client is not None:
                 gen_meta["langfuse_prompt_version"] = prompt_client.version
                 if getattr(prompt_client, "labels", None):
@@ -1076,6 +1106,8 @@ def _execute_modernization_steps(
             metadata={
                 "latency_ms": eval_latency_ms,
                 "status": evaluation["status"],
+                "authoritative_compliant": evaluation["status"] == "compliant",
+                "permitted_alternative": evaluation.get("permittedAlternative"),
                 "checked_rules": evaluation.get("checkedRules", []),
                 "manual_review_rules": evaluation.get("manualReviewRules", []),
                 "violated_rule_ids": violated_rule_ids,
@@ -1108,6 +1140,10 @@ def run_modernization_workflow(
     prompt_version=None,
     prompt_label=None,
     environment=None,
+    prompt_variant=None,
+    experiment_metadata=None,
+    tags=None,
+    include_telemetry=False,
 ):
     """Run the end-to-end modernization recommendation and policy evaluation workflow."""
     execution_id = uuid.uuid4().hex
@@ -1120,6 +1156,9 @@ def run_modernization_workflow(
     effective_env = _get_tracing_environment(environment)
     governance_meta = _get_governance_metadata()
     evaluation_mode = "policy_guided" if include_policy_context else "unguided_baseline"
+    extra_meta = dict(experiment_metadata) if isinstance(experiment_metadata, dict) else {}
+    if prompt_variant is not None:
+        extra_meta.setdefault("prompt_variant", str(prompt_variant))
 
     raw_input = {
         "component": component,
@@ -1137,13 +1176,20 @@ def run_modernization_workflow(
         "evaluation_mode": evaluation_mode,
         "environment": effective_env,
         **governance_meta,
+        **extra_meta,
     }
     if clean_project is not None:
         trace_meta["project_name"] = clean_project
 
+    base_tags = ["modernization-compliance", "ollama", evaluation_mode]
+    if isinstance(tags, (list, tuple)):
+        for tag in tags:
+            if isinstance(tag, str) and tag.strip() and tag.strip() not in base_tags:
+                base_tags.append(tag.strip())
+
     trace_attr_kwargs = {
         "trace_name": "modernization-workflow",
-        "tags": ["modernization-compliance", "ollama", evaluation_mode],
+        "tags": base_tags,
         "environment": effective_env,
         "metadata": trace_meta,
     }
@@ -1164,6 +1210,7 @@ def run_modernization_workflow(
                 "evaluation_mode": evaluation_mode,
                 "environment": effective_env,
                 **governance_meta,
+                **extra_meta,
                 **({"project_name": clean_project} if clean_project is not None else {}),
                 **({"session_id": effective_session_id} if effective_session_id is not None else {}),
                 **({"user_id": clean_user} if clean_user is not None else {}),
@@ -1171,16 +1218,21 @@ def run_modernization_workflow(
         ) as root_span:
             with _trace_attributes(lf, **trace_attr_kwargs):
                 try:
+                    step_kwargs = {
+                        "lf": lf,
+                        "execution_id": execution_id,
+                        "component": component,
+                        "current_version": current_version,
+                        "raw_input": raw_input,
+                        "include_policy_context": include_policy_context,
+                        "prompt_name": prompt_name,
+                        "prompt_version": prompt_version,
+                        "prompt_label": prompt_label,
+                    }
+                    if prompt_variant is not None:
+                        step_kwargs["prompt_variant"] = prompt_variant
                     result, llm_latency_ms, eval_latency_ms, llm_metrics = _execute_modernization_steps(
-                        lf=lf,
-                        execution_id=execution_id,
-                        component=component,
-                        current_version=current_version,
-                        raw_input=raw_input,
-                        include_policy_context=include_policy_context,
-                        prompt_name=prompt_name,
-                        prompt_version=prompt_version,
-                        prompt_label=prompt_label,
+                        **step_kwargs
                     )
                 except Exception as exc:
                     result = _build_result(
@@ -1207,6 +1259,8 @@ def run_modernization_workflow(
                     project_name=clean_project,
                     session_id=effective_session_id,
                     user_id=clean_user,
+                    include_telemetry=include_telemetry,
+                    experiment_metadata=extra_meta,
                 )
     except Exception as exc:
         return _build_result(
@@ -1257,6 +1311,7 @@ def run_project_modernization_workflow(
     prompt_version=None,
     prompt_label=None,
     environment=None,
+    include_telemetry=False,
 ):
     """Run modernization checks across all dependencies of an application/project under one Langfuse session."""
     if not isinstance(project, dict):
@@ -1318,6 +1373,7 @@ def run_project_modernization_workflow(
                 prompt_version=prompt_version,
                 prompt_label=prompt_label,
                 environment=effective_env,
+                include_telemetry=include_telemetry,
             )
         )
 
@@ -1424,6 +1480,7 @@ def run_repo_modernization_workflow(
     prompt_version=None,
     prompt_label=None,
     environment=None,
+    include_telemetry=False,
 ):
     """Scan a local directory or Git repo for manifests and run the project workflow."""
     try:
@@ -1452,6 +1509,7 @@ def run_repo_modernization_workflow(
         prompt_version=prompt_version,
         prompt_label=prompt_label,
         environment=environment,
+        include_telemetry=include_telemetry,
     )
     output["scan"] = {
         "target": scan_result["target"],
@@ -1462,6 +1520,316 @@ def run_repo_modernization_workflow(
         "unmapped_dependencies": scan_result["unmapped_dependencies"],
     }
     return output
+
+
+def _record_stage_evaluator_scores(root_span, evaluation):
+    """Emit Langfuse trace scores for each applicable Stage B/C/E custom evaluator."""
+    scores = evaluation.get("scores") or {}
+    for metric_name, check in scores.items():
+        if not isinstance(check, dict) or not check.get("applicable"):
+            continue
+        score_value = check.get("score")
+        if score_value is None:
+            continue
+        _safe_score_trace(
+            root_span,
+            name=metric_name,
+            value=score_value,
+            data_type=check.get("data_type", "NUMERIC"),
+            comment=check.get("comment"),
+        )
+
+    _safe_score_trace(
+        root_span,
+        name="quality_gate_passed",
+        value=1 if evaluation.get("quality_gate_passed") else 0,
+        data_type="BOOLEAN",
+        comment=(
+            "All Stage B/C/E checks passed."
+            if evaluation.get("quality_gate_passed")
+            else f"Failed checks: {evaluation.get('failure_categories')}"
+        ),
+    )
+    _safe_score_trace(
+        root_span,
+        name="overall_quality_score",
+        value=evaluation.get("overall_score", 0.0),
+        data_type="NUMERIC",
+        comment=f"Status: {evaluation.get('status')}",
+    )
+
+
+def run_payload_evaluation_workflow(
+    payload,
+    repo_root=None,
+    repo_files=None,
+    llm_judge=None,
+    environment=None,
+):
+    """Trace a combined Stage B/C/E modernization payload and score all 5 evaluators in Langfuse."""
+    if not isinstance(payload, dict):
+        raise ValueError("Modernization payload must be a JSON object.")
+
+    total_start = time.perf_counter()
+    lf = _get_langfuse_client()
+    trace_meta_in = payload.get("trace_metadata") or {}
+    project_id = _clean_optional_str(trace_meta_in.get("project_id")) or "unnamed-project"
+    session_id = _clean_optional_str(trace_meta_in.get("session_id")) or f"{project_id}-{uuid.uuid4().hex[:8]}"
+    user_id = _clean_optional_str(trace_meta_in.get("user_id"))
+    stage = _clean_optional_str(trace_meta_in.get("stage")) or "STAGE_C_TRANSFORMATION"
+    agent_name = _clean_optional_str(trace_meta_in.get("agent_name")) or "modernization_agent"
+    model_name = _clean_optional_str(trace_meta_in.get("model")) or MODEL_NAME
+    effective_env = _get_tracing_environment(environment)
+    governance_meta = _get_governance_metadata()
+
+    trace_attr_kwargs = {
+        "trace_name": "stage-modernization-evaluation",
+        "session_id": session_id,
+        "environment": effective_env,
+        "tags": ["modernization-compliance", "stage-evaluators", stage.lower()],
+        "metadata": {
+            "project_id": project_id,
+            "stage": stage,
+            "agent_name": agent_name,
+            "model": model_name,
+            "environment": effective_env,
+            **governance_meta,
+        },
+    }
+    if user_id is not None:
+        trace_attr_kwargs["user_id"] = user_id
+
+    try:
+        with _start_observation(
+            lf,
+            name="stage-modernization-evaluation",
+            as_type="span",
+            input={
+                "trace_metadata": trace_meta_in,
+                "standards_context": payload.get("standards_context"),
+            },
+            metadata={
+                "project_id": project_id,
+                "session_id": session_id,
+                "stage": stage,
+                "agent_name": agent_name,
+                "model": model_name,
+                **governance_meta,
+            },
+        ) as root_span:
+            with _trace_attributes(lf, **trace_attr_kwargs):
+                with _start_observation(
+                    lf,
+                    name="standards-and-scope-context",
+                    as_type="span",
+                    input=payload.get("standards_context") or {},
+                ) as ctx_span:
+                    _safe_update(
+                        ctx_span,
+                        output=payload.get("standards_context") or {},
+                    )
+
+                with _start_observation(
+                    lf,
+                    name="ai-recommendation-snapshot",
+                    as_type="span",
+                    input={"agent_name": agent_name, "stage": stage, "model": model_name},
+                ) as rec_span:
+                    _safe_update(
+                        rec_span,
+                        output=payload.get("ai_recommendation") or {},
+                        metadata={
+                            "prompt_version": trace_meta_in.get("prompt_version"),
+                            "tokens": trace_meta_in.get("tokens"),
+                            "cost_usd": trace_meta_in.get("cost_usd"),
+                            "duration_ms": trace_meta_in.get("duration_ms"),
+                        },
+                    )
+
+                exec_val = payload.get("execution_and_validation") or {}
+                val_res = exec_val.get("validation_result") or {}
+                with _start_observation(
+                    lf,
+                    name="stage-e-validation",
+                    as_type="span",
+                    input=exec_val.get("decision") or {},
+                ) as val_span:
+                    val_passed = val_res.get("passed") if isinstance(val_res, dict) else None
+                    _safe_update(
+                        val_span,
+                        output=exec_val,
+                        level="ERROR" if val_passed is False else "DEFAULT",
+                        metadata={
+                            "check_type": val_res.get("check_type") if isinstance(val_res, dict) else None,
+                            "exit_code": val_res.get("exit_code") if isinstance(val_res, dict) else None,
+                            "compiler_errors": val_res.get("compiler_errors", []) if isinstance(val_res, dict) else [],
+                            "failed_tests": val_res.get("failed_tests", []) if isinstance(val_res, dict) else [],
+                        },
+                    )
+
+                with _start_observation(
+                    lf,
+                    name="custom-stage-evaluators",
+                    as_type="evaluator",
+                    input={"project_id": project_id, "stage": stage},
+                ) as eval_span:
+                    evaluation = evaluate_modernization_payload(
+                        payload,
+                        repo_root=repo_root,
+                        repo_files=repo_files,
+                        llm_judge=llm_judge,
+                    )
+                    eval_level = "DEFAULT" if evaluation["quality_gate_passed"] else "WARNING"
+                    _safe_update(
+                        eval_span,
+                        output=evaluation,
+                        level=eval_level,
+                        metadata={
+                            "overall_score": evaluation["overall_score"],
+                            "quality_gate_passed": evaluation["quality_gate_passed"],
+                            "failure_categories": evaluation["failure_categories"],
+                        },
+                    )
+
+                _record_stage_evaluator_scores(root_span, evaluation)
+                latency_ms = round((time.perf_counter() - total_start) * 1000, 2)
+                result = {
+                    "trace_metadata": {**trace_meta_in, "project_id": project_id, "session_id": session_id},
+                    "evaluation": evaluation,
+                    "status": evaluation["status"],
+                    "latency_ms": latency_ms,
+                }
+                _safe_update(
+                    root_span,
+                    output=result,
+                    level="DEFAULT" if evaluation["quality_gate_passed"] else "WARNING",
+                    metadata={
+                        "overall_score": evaluation["overall_score"],
+                        "quality_gate_passed": evaluation["quality_gate_passed"],
+                        "failure_categories": evaluation["failure_categories"],
+                        "latency_ms": latency_ms,
+                    },
+                )
+                return result
+    finally:
+        _safe_flush(lf)
+
+
+def _summarize_cycle_runs(run_outputs):
+    """Aggregate 5-evaluator metrics, pass rate, and cost-per-passing-run for a cohort."""
+    score_names = (
+        "scope_compliance",
+        "evidence_grounding",
+        "dependency_confidence_policy",
+        "standards_and_constraint_adherence",
+        "validation_outcome",
+    )
+    metric_averages = {}
+    for name in score_names:
+        vals = [
+            float(item["evaluation"]["scores"][name]["score"])
+            for item in run_outputs
+            if isinstance(item["evaluation"]["scores"].get(name), dict)
+            and item["evaluation"]["scores"][name].get("applicable")
+            and item["evaluation"]["scores"][name].get("score") is not None
+        ]
+        metric_averages[name] = round(sum(vals) / len(vals), 4) if vals else None
+
+    total = len(run_outputs)
+    passed_count = sum(1 for item in run_outputs if item["evaluation"]["quality_gate_passed"])
+    pass_rate = round(passed_count / total, 4) if total else 0.0
+
+    failure_counts = {}
+    total_cost = 0.0
+    has_cost = False
+    for item in run_outputs:
+        for cat in item["evaluation"]["failure_categories"]:
+            failure_counts[cat] = failure_counts.get(cat, 0) + 1
+        cost = (item.get("trace_metadata") or {}).get("cost_usd")
+        if isinstance(cost, (int, float)):
+            total_cost += float(cost)
+            has_cost = True
+
+    cost_per_passing_run = (
+        round(total_cost / passed_count, 6) if has_cost and passed_count > 0 else None
+    )
+
+    return {
+        "total_runs": total,
+        "quality_gate_passed_count": passed_count,
+        "quality_gate_pass_rate": pass_rate,
+        "metric_averages": metric_averages,
+        "failure_category_counts": failure_counts,
+        "total_cost_usd": round(total_cost, 6) if has_cost else None,
+        "cost_per_passing_run_usd": cost_per_passing_run,
+    }
+
+
+def run_quality_improvement_cycle(
+    baseline_payloads,
+    improved_payloads,
+    repo_root=None,
+    repo_files=None,
+    llm_judge=None,
+    session_id=None,
+    environment=None,
+):
+    """Run baseline vs. improved Stage B/C/E payloads and compute measurable quality deltas."""
+    cycle_id = _clean_optional_str(session_id) or f"quality-cycle-{uuid.uuid4().hex[:8]}"
+
+    def _run_cohort(payloads, cohort_label):
+        outputs = []
+        for idx, raw_payload in enumerate(payloads):
+            item_payload = dict(raw_payload)
+            meta = dict(item_payload.get("trace_metadata") or {})
+            meta.setdefault("session_id", f"{cycle_id}-{cohort_label}")
+            meta.setdefault("project_id", f"poc-item-{idx + 1}")
+            item_payload["trace_metadata"] = meta
+            outputs.append(
+                run_payload_evaluation_workflow(
+                    item_payload,
+                    repo_root=repo_root,
+                    repo_files=repo_files,
+                    llm_judge=llm_judge,
+                    environment=environment,
+                )
+            )
+        return outputs
+
+    baseline_outputs = _run_cohort(baseline_payloads, "baseline")
+    improved_outputs = _run_cohort(improved_payloads, "improved")
+
+    baseline_summary = _summarize_cycle_runs(baseline_outputs)
+    improved_summary = _summarize_cycle_runs(improved_outputs)
+
+    metric_deltas = {}
+    for name, imp_val in improved_summary["metric_averages"].items():
+        base_val = baseline_summary["metric_averages"].get(name)
+        metric_deltas[name] = (
+            round(imp_val - base_val, 4)
+            if isinstance(imp_val, float) and isinstance(base_val, float)
+            else None
+        )
+
+    return {
+        "cycle_id": cycle_id,
+        "baseline": {
+            "summary": baseline_summary,
+            "runs": baseline_outputs,
+        },
+        "improved": {
+            "summary": improved_summary,
+            "runs": improved_outputs,
+        },
+        "deltas": {
+            "quality_gate_pass_rate": round(
+                improved_summary["quality_gate_pass_rate"]
+                - baseline_summary["quality_gate_pass_rate"],
+                4,
+            ),
+            "metric_averages": metric_deltas,
+        },
+    }
 
 
 if __name__ == "__main__":

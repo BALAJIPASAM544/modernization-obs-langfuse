@@ -1,0 +1,11 @@
+case_id,component,current_version,outcome_change,baseline_status,baseline_recommended,baseline_valid_output,baseline_retries,baseline_error_type,baseline_total_latency_ms,baseline_total_tokens,candidate_status,candidate_recommended,candidate_valid_output,candidate_retries,candidate_error_type,candidate_total_latency_ms,candidate_total_tokens
+exp-01-springboot-legacy,springboot,2.5.0,regressed,compliant,4.2.0,True,0,,13364.6,461,non_compliant,3.0.0,True,0,,5139.86,632
+exp-02-springboot-maven-release,Spring Boot,2.3.12.RELEASE,regressed,compliant,4.2.0,True,0,,5079.98,475,non_compliant,3.0.0,True,0,,5291.24,645
+exp-03-springboot-already-compliant,springboot,4.2.0,unchanged,compliant,4.2.1,True,0,,4702.33,449,compliant,4.2.1,True,0,,5330.69,640
+exp-04-react-upgrade,react,18.2.0,unchanged,compliant,19.3.1,True,0,,4790.29,457,compliant,19.3.0,True,0,,5236.48,637
+exp-05-react-already-compliant,React,19.3.0,unchanged,compliant,19.3.1,True,0,,4581.63,446,compliant,19.3.0,True,0,,5164.65,633
+exp-06-angular-disjoint,angular,16.0.0,unchanged,compliant,22.0.0,True,0,,4937.46,480,compliant,22.0.0,True,0,,5635.14,670
+exp-07-dotnet-alias,net,8.0.0,unchanged,compliant,11.0.0,True,0,,5114.17,484,compliant,10.0.0,True,0,,5654.81,670
+exp-08-nodejs-upgrade,nodejs,20.11.0,unchanged,compliant,26.0.0,True,0,,5198.02,494,compliant,26.0.0,True,0,,5355.25,661
+exp-09-nodejs-policy-gap,Node.js,25.0.0,unchanged,compliant,26.0.0,True,0,,4885.16,477,compliant,26.0.0,True,0,,5249.07,652
+exp-10-struts-unknown,struts,2.3.37,unchanged,needs_review,,,0,,1.22,,needs_review,,,0,,1.2,

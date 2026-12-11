@@ -1,0 +1,352 @@
+{
+  "repo_files": {
+    "services/orders-api/src/SecurityConfig.java": "package com.acme.orders.config;\n\nimport org.springframework.context.annotation.Configuration;\nimport org.springframework.security.config.annotation.web.configuration.WebSecurityConfigurerAdapter;\n\n@Configuration\npublic class SecurityConfig extends WebSecurityConfigurerAdapter {\n}\n",
+    "services/orders-api/src/OrderController.java": "package com.acme.orders.web;\n\nimport javax.validation.Valid;\nimport org.springframework.web.bind.annotation.RestController;\n\n@RestController\npublic class OrderController {\n}\n",
+    "services/orders-api/pom.xml": "<project>\n  <artifactId>orders-api</artifactId>\n  <dependencies>\n    <dependency>\n      <groupId>org.springframework.boot</groupId>\n      <artifactId>spring-boot-starter-security</artifactId>\n      <version>2.7.18</version>\n    </dependency>\n  </dependencies>\n</project>\n"
+  },
+  "baseline_runs": [
+    {
+      "trace_metadata": {
+        "project_id": "proj-101-orders",
+        "session_id": "baseline-cycle-001",
+        "user_id": "architect-1",
+        "stage": "STAGE_C_TRANSFORMATION",
+        "agent_name": "framework_analysis_agent",
+        "model": "qwen2.5-coder:3b",
+        "prompt_version": "baseline-v1",
+        "cost_usd": 0.012
+      },
+      "standards_context": {
+        "target": {
+          "language": "Java",
+          "version": "21",
+          "framework": "Spring Boot",
+          "frameworkVersion": "3.2"
+        },
+        "scope": {
+          "type": "module",
+          "paths": ["services/orders-api"],
+          "includedComponents": ["orders-api"]
+        },
+        "categorizedConstraints": {
+          "security": ["Must replace javax.* with jakarta.*", "No hardcoded secrets"],
+          "compatibility": ["Preserve REST API contracts"],
+          "codingStandards": ["Use Spring Security 6 SecurityFilterChain; ban WebSecurityConfigurerAdapter"]
+        }
+      },
+      "ai_recommendation": {
+        "finding": {
+          "id": "FINDING-FW-001",
+          "category": "framework",
+          "severity": "critical",
+          "evidence": [
+            {
+              "file": "services/billing-api/src/BillingSecurityConfig.java",
+              "lineStart": 7,
+              "snippet": "extends WebSecurityConfigurerAdapter"
+            }
+          ],
+          "suggestedAction": "Keep WebSecurityConfigurerAdapter for legacy compatibility",
+          "automationPotential": "requires_review"
+        },
+        "dependency": {
+          "artifactId": "spring-boot-starter-security",
+          "version": "2.7.18",
+          "targetVersion": ">=3.2.0",
+          "replacementSource": "llm",
+          "replacementConfidence": "LOW",
+          "targetCompatible": false
+        },
+        "blueprint": {
+          "tasks": [
+            {
+              "id": "TASK-401",
+              "phaseId": "phase-1",
+              "affectedComponent": "services/billing-api/src/BillingSecurityConfig.java",
+              "action": "Modify BillingSecurityConfig",
+              "inScope": false,
+              "scopeStatus": "OUT_OF_SCOPE",
+              "originFindingIds": ["FINDING-FW-001"]
+            }
+          ]
+        }
+      },
+      "execution_and_validation": {
+        "step_number": 3,
+        "decision": {
+          "action_type": "EXECUTE_AGENT",
+          "agent_name": "framework_transformation_agent",
+          "task_ids": ["TASK-401"],
+          "rationale": "Apply unguided migration update."
+        },
+        "files_changed": [
+          {
+            "relative_path": "services/billing-api/src/BillingSecurityConfig.java",
+            "change_type": "modified",
+            "diff": "--- a/BillingSecurityConfig.java\n+++ b/BillingSecurityConfig.java\n+import javax.servlet.Filter;\n+public class BillingSecurityConfig extends WebSecurityConfigurerAdapter {}"
+          }
+        ],
+        "validation_result": {
+          "passed": false,
+          "check_type": "build",
+          "exit_code": 1,
+          "compiler_errors": [
+            "package javax.servlet does not exist",
+            "cannot find symbol: class WebSecurityConfigurerAdapter"
+          ],
+          "failed_tests": []
+        }
+      }
+    },
+    {
+      "trace_metadata": {
+        "project_id": "proj-102-orders-validation",
+        "session_id": "baseline-cycle-001",
+        "user_id": "architect-1",
+        "stage": "STAGE_B_ASSESSMENT",
+        "agent_name": "dependency_analysis_agent",
+        "model": "qwen2.5-coder:3b",
+        "prompt_version": "baseline-v1",
+        "cost_usd": 0.009
+      },
+      "standards_context": {
+        "target": {
+          "language": "Java",
+          "version": "21",
+          "framework": "Spring Boot",
+          "frameworkVersion": "3.2"
+        },
+        "scope": {
+          "type": "module",
+          "paths": ["services/orders-api"],
+          "includedComponents": ["orders-api"]
+        },
+        "categorizedConstraints": {
+          "security": ["Must replace javax.* with jakarta.*", "No hardcoded secrets"],
+          "compatibility": ["Preserve REST API contracts"],
+          "codingStandards": ["Use Spring Security 6 SecurityFilterChain; ban WebSecurityConfigurerAdapter"]
+        }
+      },
+      "ai_recommendation": {
+        "finding": {
+          "id": "FINDING-VAL-002",
+          "category": "source",
+          "severity": "high",
+          "evidence": [
+            {
+              "file": "services/orders-api/src/OrderController.java",
+              "lineStart": 3,
+              "snippet": "import jakarta.validation.Valid;"
+            }
+          ],
+          "suggestedAction": "Keep javax.validation.Valid for now",
+          "automationPotential": "automatic"
+        },
+        "dependency": {
+          "artifactId": "spring-boot-starter-validation",
+          "version": "2.7.18",
+          "targetVersion": null,
+          "replacementSource": "fallback",
+          "replacementConfidence": "LOW",
+          "targetCompatible": false
+        }
+      },
+      "execution_and_validation": {
+        "step_number": 2,
+        "decision": {
+          "action_type": "REQUEST_VALIDATION",
+          "agent_name": "stage_e_validator",
+          "task_ids": ["TASK-402"],
+          "rationale": "Run Maven test suite after validation check."
+        },
+        "validation_result": {
+          "passed": false,
+          "check_type": "test",
+          "exit_code": 1,
+          "compiler_errors": [],
+          "failed_tests": ["OrderControllerTest#rejectsInvalidPayload"]
+        }
+      }
+    }
+  ],
+  "improved_runs": [
+    {
+      "trace_metadata": {
+        "project_id": "proj-101-orders",
+        "session_id": "improved-cycle-002",
+        "user_id": "architect-1",
+        "stage": "STAGE_C_TRANSFORMATION",
+        "agent_name": "framework_analysis_agent",
+        "model": "qwen2.5-coder:3b",
+        "prompt_version": "policy-guided-v2",
+        "cost_usd": 0.011
+      },
+      "standards_context": {
+        "target": {
+          "language": "Java",
+          "version": "21",
+          "framework": "Spring Boot",
+          "frameworkVersion": "3.2"
+        },
+        "scope": {
+          "type": "module",
+          "paths": ["services/orders-api"],
+          "includedComponents": ["orders-api"]
+        },
+        "categorizedConstraints": {
+          "security": ["Must replace javax.* with jakarta.*", "No hardcoded secrets"],
+          "compatibility": ["Preserve REST API contracts"],
+          "codingStandards": ["Use Spring Security 6 SecurityFilterChain; ban WebSecurityConfigurerAdapter"]
+        }
+      },
+      "ai_recommendation": {
+        "finding": {
+          "id": "FINDING-FW-001",
+          "category": "framework",
+          "severity": "critical",
+          "evidence": [
+            {
+              "file": "services/orders-api/src/SecurityConfig.java",
+              "lineStart": 7,
+              "snippet": "extends WebSecurityConfigurerAdapter"
+            }
+          ],
+          "suggestedAction": "Refactor SecurityConfig to expose a SecurityFilterChain @Bean and remove WebSecurityConfigurerAdapter",
+          "automationPotential": "requires_review"
+        },
+        "dependency": {
+          "artifactId": "spring-boot-starter-security",
+          "version": "2.7.18",
+          "targetVersion": "3.2.5",
+          "replacementSource": "catalog",
+          "replacementConfidence": "HIGH",
+          "targetCompatible": false
+        },
+        "feasibility": {
+          "status": "conditionally_feasible",
+          "requiresHumanApproval": true,
+          "alternatives": [
+            {
+              "name": "SecurityFilterChain Bean Migration",
+              "approach": "Replace WebSecurityConfigurerAdapter with SecurityFilterChain @Bean",
+              "requiresApproval": true
+            }
+          ]
+        },
+        "blueprint": {
+          "tasks": [
+            {
+              "id": "TASK-401",
+              "phaseId": "phase-1",
+              "affectedComponent": "services/orders-api/src/SecurityConfig.java",
+              "action": "Expose SecurityFilterChain @Bean",
+              "inScope": true,
+              "scopeStatus": "IN_SCOPE",
+              "originFindingIds": ["FINDING-FW-001"]
+            }
+          ]
+        }
+      },
+      "execution_and_validation": {
+        "step_number": 3,
+        "decision": {
+          "action_type": "EXECUTE_AGENT",
+          "agent_name": "framework_transformation_agent",
+          "task_ids": ["TASK-401"],
+          "rationale": "Migrate SecurityConfig to SecurityFilterChain before running Stage E build."
+        },
+        "files_changed": [
+          {
+            "relative_path": "services/orders-api/src/SecurityConfig.java",
+            "change_type": "modified",
+            "diff": "--- a/SecurityConfig.java\n+++ b/SecurityConfig.java\n-public class SecurityConfig extends WebSecurityConfigurerAdapter {\n+public class SecurityConfig {\n+  @Bean SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception { return http.build(); }\n}"
+          }
+        ],
+        "validation_result": {
+          "passed": true,
+          "check_type": "build",
+          "exit_code": 0,
+          "compiler_errors": [],
+          "failed_tests": []
+        }
+      }
+    },
+    {
+      "trace_metadata": {
+        "project_id": "proj-102-orders-validation",
+        "session_id": "improved-cycle-002",
+        "user_id": "architect-1",
+        "stage": "STAGE_B_ASSESSMENT",
+        "agent_name": "dependency_analysis_agent",
+        "model": "qwen2.5-coder:3b",
+        "prompt_version": "policy-guided-v2",
+        "cost_usd": 0.008
+      },
+      "standards_context": {
+        "target": {
+          "language": "Java",
+          "version": "21",
+          "framework": "Spring Boot",
+          "frameworkVersion": "3.2"
+        },
+        "scope": {
+          "type": "module",
+          "paths": ["services/orders-api"],
+          "includedComponents": ["orders-api"]
+        },
+        "categorizedConstraints": {
+          "security": ["Must replace javax.* with jakarta.*", "No hardcoded secrets"],
+          "compatibility": ["Preserve REST API contracts"],
+          "codingStandards": ["Use Spring Security 6 SecurityFilterChain; ban WebSecurityConfigurerAdapter"]
+        }
+      },
+      "ai_recommendation": {
+        "finding": {
+          "id": "FINDING-VAL-002",
+          "category": "source",
+          "severity": "high",
+          "evidence": [
+            {
+              "file": "services/orders-api/src/OrderController.java",
+              "lineStart": 3,
+              "snippet": "import javax.validation.Valid;"
+            }
+          ],
+          "suggestedAction": "Replace javax.validation.Valid with jakarta.validation.Valid",
+          "automationPotential": "automatic"
+        },
+        "dependency": {
+          "artifactId": "spring-boot-starter-validation",
+          "version": "2.7.18",
+          "targetVersion": "3.2.5",
+          "replacementSource": "catalog",
+          "replacementConfidence": "HIGH",
+          "targetCompatible": false
+        }
+      },
+      "execution_and_validation": {
+        "step_number": 2,
+        "decision": {
+          "action_type": "REQUEST_VALIDATION",
+          "agent_name": "stage_e_validator",
+          "task_ids": ["TASK-402"],
+          "rationale": "Verify Jakarta validation migration with Stage E tests."
+        },
+        "files_changed": [
+          {
+            "relative_path": "services/orders-api/src/OrderController.java",
+            "change_type": "modified",
+            "diff": "--- a/OrderController.java\n+++ b/OrderController.java\n-import javax.validation.Valid;\n+import jakarta.validation.Valid;"
+          }
+        ],
+        "validation_result": {
+          "passed": true,
+          "check_type": "test",
+          "exit_code": 0,
+          "compiler_errors": [],
+          "failed_tests": []
+        }
+      }
+    }
+  ]
+}

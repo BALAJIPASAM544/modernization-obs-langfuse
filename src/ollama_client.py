@@ -10,20 +10,27 @@ import time
 import requests
 from packaging.version import InvalidVersion, Version
 
-from evaluator import check_recommendation, find_framework
+from src.evaluator import check_recommendation, find_framework
 
 OLLAMA_URL = "http://localhost:11434/api/chat"
 MODEL_NAME = "qwen2.5-coder:3b"
-PROMPTS_DIR = Path(__file__).resolve().parent / "prompts"
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+PROMPTS_DIR = PROJECT_ROOT / "prompts"
 SYSTEM_PROMPT_FILE = "recommendation_system.txt"
 USER_PROMPT_FILE = "recommendation_user.txt"
 BASELINE_SYSTEM_PROMPT_FILE = "baseline_recommendation_system.txt"
 BASELINE_USER_PROMPT_FILE = "baseline_recommendation_user.txt"
+CANDIDATE_SYSTEM_PROMPT_FILE = "variants/candidate_recommendation_system.txt"
+CANDIDATE_USER_PROMPT_FILE = "variants/candidate_recommendation_user.txt"
+PROMPT_VARIANTS = {
+    "production": (SYSTEM_PROMPT_FILE, USER_PROMPT_FILE),
+    "unguided_baseline": (BASELINE_SYSTEM_PROMPT_FILE, BASELINE_USER_PROMPT_FILE),
+    "candidate": (CANDIDATE_SYSTEM_PROMPT_FILE, CANDIDATE_USER_PROMPT_FILE),
+}
 REQUIRED_FIELDS = (
     "component",
     "current",
     "initial_recommended",
-    "matches_standards",
     "recommended",
     "reason",
 )
@@ -40,7 +47,6 @@ RESPONSE_SCHEMA = {
         "component": {"type": "string"},
         "current": {"type": "string"},
         "initial_recommended": {"type": "string"},
-        "matches_standards": {"type": "boolean"},
         "recommended": {"type": "string"},
         "reason": {"type": "string"},
     },
@@ -49,9 +55,36 @@ RESPONSE_SCHEMA = {
 }
 
 
+def _resolve_prompt_files(include_policy_context=True, prompt_variant=None):
+    """Resolve (system_file, user_file, version_prefix) for default or named prompt variants."""
+    if prompt_variant is not None:
+        key = str(prompt_variant).strip()
+        if key not in PROMPT_VARIANTS:
+            raise ValueError(
+                f"Unknown prompt_variant {prompt_variant!r}. Valid options: {sorted(PROMPT_VARIANTS)}"
+            )
+        sys_file, usr_file = PROMPT_VARIANTS[key]
+        prefix = (
+            "local"
+            if key == "production"
+            else ("baseline" if key == "unguided_baseline" else key)
+        )
+        return sys_file, usr_file, prefix
+
+    if include_policy_context:
+        return SYSTEM_PROMPT_FILE, USER_PROMPT_FILE, "local"
+    return BASELINE_SYSTEM_PROMPT_FILE, BASELINE_USER_PROMPT_FILE, "baseline"
+
+
 def _load_prompt(filename):
     """Load a non-empty prompt template from the prompts directory."""
-    path = PROMPTS_DIR / filename
+    prompts_root = PROMPTS_DIR.resolve()
+    path = (prompts_root / filename).resolve()
+    try:
+        path.relative_to(prompts_root)
+    except ValueError as exc:
+        raise ValueError(f"Prompt file path escapes prompts directory: {filename}") from exc
+
     if not path.is_file():
         raise FileNotFoundError(f"Prompt file not found: {path}")
 
@@ -67,10 +100,12 @@ def _to_mustache_template(template_text):
     return re.sub(r"\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?", r"{{\1}}", template_text)
 
 
-def build_langfuse_chat_prompt_payload(include_policy_context=True):
+def build_langfuse_chat_prompt_payload(include_policy_context=True, prompt_variant=None):
     """Build Langfuse chat prompt messages with {{var}} variables from local prompt files."""
-    sys_file = SYSTEM_PROMPT_FILE if include_policy_context else BASELINE_SYSTEM_PROMPT_FILE
-    usr_file = USER_PROMPT_FILE if include_policy_context else BASELINE_USER_PROMPT_FILE
+    sys_file, usr_file, _ = _resolve_prompt_files(
+        include_policy_context=include_policy_context,
+        prompt_variant=prompt_variant,
+    )
     return [
         {"role": "system", "content": _to_mustache_template(_load_prompt(sys_file))},
         {"role": "user", "content": _to_mustache_template(_load_prompt(usr_file))},
@@ -83,6 +118,7 @@ def _build_messages_and_version(
     allowed_versions=None,
     include_policy_context=True,
     prompt_client=None,
+    prompt_variant=None,
 ):
     """Build system/user messages from Langfuse prompt or external templates with version ID."""
     subs = {
@@ -105,8 +141,10 @@ def _build_messages_and_version(
         )
         return messages, version_tag
 
-    sys_file = SYSTEM_PROMPT_FILE if include_policy_context else BASELINE_SYSTEM_PROMPT_FILE
-    usr_file = USER_PROMPT_FILE if include_policy_context else BASELINE_USER_PROMPT_FILE
+    sys_file, usr_file, prefix = _resolve_prompt_files(
+        include_policy_context=include_policy_context,
+        prompt_variant=prompt_variant,
+    )
     system_prompt = _load_prompt(sys_file)
     user_template_text = _load_prompt(usr_file)
     user_template = Template(user_template_text)
@@ -115,7 +153,6 @@ def _build_messages_and_version(
     digest = hashlib.sha256(
         f"{system_prompt}\n---\n{user_template_text}".encode("utf-8")
     ).hexdigest()[:12]
-    prefix = "local" if include_policy_context else "baseline"
     messages = [
         {"role": "system", "content": system_prompt},
         {"role": "user", "content": user_prompt},
@@ -211,7 +248,9 @@ def _validate_recommendation(recommendation):
     if empty:
         raise ValueError(f"Model response fields must be non-empty strings: {', '.join(empty)}")
 
-    if not isinstance(recommendation["matches_standards"], bool):
+    if "matches_standards" in recommendation and not isinstance(
+        recommendation["matches_standards"], bool
+    ):
         raise ValueError("Model response field 'matches_standards' must be a boolean.")
 
     for field in ("initial_recommended", "recommended"):
@@ -344,6 +383,7 @@ def generate_recommendation_with_metrics(
         max_retries=1,
         include_policy_context=True,
         prompt_client=None,
+        prompt_variant=None,
 ):
     """Generate a validated recommendation along with attempt, retry, TTFT, and token metrics."""
     _validate_inputs(
@@ -361,6 +401,7 @@ def generate_recommendation_with_metrics(
         allowed_versions=allowed_versions,
         include_policy_context=include_policy_context,
         prompt_client=prompt_client,
+        prompt_variant=prompt_variant,
     )
     initial_messages = list(messages)
 
@@ -458,8 +499,7 @@ def generate_recommendation_with_metrics(
                 "content": (
                     f"Your previous response was invalid ({exc}). "
                     "Return valid JSON only matching the schema, with concrete "
-                    "release version strings for 'initial_recommended' and "
-                    "'recommended' and a boolean for 'matches_standards'."
+                    "release version strings for 'initial_recommended' and 'recommended'."
                 )
             })
 

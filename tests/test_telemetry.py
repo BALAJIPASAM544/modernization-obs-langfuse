@@ -7,8 +7,8 @@ import os
 import unittest
 from unittest.mock import patch
 
-from modernization_workflow import _compute_cost_details, run_modernization_workflow
-from ollama_client import build_langfuse_chat_prompt_payload, generate_recommendation_with_metrics
+from src.modernization_workflow import _compute_cost_details, run_modernization_workflow
+from src.ollama_client import build_langfuse_chat_prompt_payload, generate_recommendation_with_metrics
 
 
 class _FakeResponse:
@@ -117,7 +117,7 @@ class TelemetryTests(unittest.TestCase):
             }),
         ]
 
-        with patch("ollama_client.requests.post", return_value=_FakeResponse(chunks)):
+        with patch("src.ollama_client.requests.post", return_value=_FakeResponse(chunks)):
             out = generate_recommendation_with_metrics(
                 component="springboot",
                 current_version="2.3.12.RELEASE",
@@ -161,10 +161,10 @@ class TelemetryTests(unittest.TestCase):
             captured_attrs.update(kwargs)
             yield
 
-        with patch("modernization_workflow._get_langfuse_client", return_value=fake_lf), patch(
-            "modernization_workflow.propagate_attributes", side_effect=fake_propagate
+        with patch("src.modernization_workflow._get_langfuse_client", return_value=fake_lf), patch(
+            "src.modernization_workflow.propagate_attributes", side_effect=fake_propagate
         ), patch(
-            "modernization_workflow.generate_recommendation_with_metrics", return_value=mocked_gen
+            "src.modernization_workflow.generate_recommendation_with_metrics", return_value=mocked_gen
         ):
             res = run_modernization_workflow(
                 "springboot",
