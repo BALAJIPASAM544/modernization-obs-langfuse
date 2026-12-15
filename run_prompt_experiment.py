@@ -13,6 +13,7 @@ from pathlib import Path
 import uuid
 
 from src.evaluator import EVALUATOR_VERSION, STANDARDS
+from src.logging_config import configure_logging
 from src.modernization_workflow import _redact_for_telemetry, run_modernization_workflow
 from src.ollama_client import MODEL_NAME
 
@@ -621,6 +622,7 @@ def write_experiment_reports(report, output_dir=None):
 
 
 def main():
+    configure_logging()
     parser = argparse.ArgumentParser(
         description="Run a controlled paired A/B prompt quality experiment with Langfuse tracing."
     )

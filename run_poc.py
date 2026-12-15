@@ -6,13 +6,15 @@ from pathlib import Path
 import time
 import uuid
 
+from src.config import DEFAULT_DEPENDENCY_SUITE
 from src.evaluator import check_recommendation
+from src.logging_config import configure_logging
 from src.modernization_workflow import (
-    _summarize_project_results,
     publish_prompt_to_langfuse,
     run_modernization_workflow,
     run_project_modernization_workflow,
     run_quality_improvement_cycle,
+    summarize_project_results,
 )
 from src.repo_scanner import scan_repository
 
@@ -20,19 +22,12 @@ DATA_DIR = Path(__file__).resolve().parent / "data"
 CASES_PATH = DATA_DIR / "cases.json"
 STAGE_PAYLOADS_PATH = DATA_DIR / "stage_payloads.json"
 
-DEFAULT_LIVE_SUITE = [
-    {"name": "springboot", "version": "2.5.0"},
-    {"name": "react", "version": "18.2.0"},
-    {"name": "angular", "version": "16.0.0"},
-    {"name": "dotnet", "version": "8.0.0"},
-    {"name": "nodejs", "version": "20.11.0"},
-    {"name": "struts", "version": "2.3.37"},
-]
+DEFAULT_LIVE_SUITE = [dict(item) for item in DEFAULT_DEPENDENCY_SUITE]
 
 
 def _compute_metrics(results, latencies_ms=None):
     """Compute summary counts and denominator-aware rates from workflow/evaluator results."""
-    summary, overall_status = _summarize_project_results(results)
+    summary, overall_status = summarize_project_results(results)
     total = summary["total"]
     decisive_total = summary["compliant"] + summary["non_compliant"]
     auto_triaged_rate = round(decisive_total / total, 4) if total else 0.0
@@ -210,6 +205,7 @@ def _print_quality_cycle_report(cycle_report):
 
 
 def main():
+    configure_logging()
     parser = argparse.ArgumentParser(description="AI Modernization Compliance POC Runner")
     parser.add_argument(
         "--mode",

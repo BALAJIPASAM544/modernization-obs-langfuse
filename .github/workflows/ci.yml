@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint-and-test:
+    name: Lint, Test & Deterministic Smoke Checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv and Python
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          python-version-file: .python-version
+
+      - name: Verify lockfile is up to date
+        run: uv lock --check
+
+      - name: Install locked dependencies
+        run: uv sync --frozen
+
+      - name: Run Ruff lint checks
+        run: uv run --no-sync ruff check .
+
+      - name: Run unit tests (pytest)
+        env:
+          LANGFUSE_TRACING_ENABLED: "false"
+        run: uv run --no-sync pytest
+
+      - name: Run unit tests (unittest discovery)
+        env:
+          LANGFUSE_TRACING_ENABLED: "false"
+        run: uv run --no-sync python -m unittest discover -s tests -p "test*.py" -v
+
+      - name: Run deterministic mock & quality-cycle smoke checks
+        env:
+          LANGFUSE_TRACING_ENABLED: "false"
+        run: |
+          uv run --no-sync python run_poc.py --mode mock
+          uv run --no-sync python run_poc.py --mode quality-cycle

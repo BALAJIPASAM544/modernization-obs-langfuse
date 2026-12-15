@@ -11,8 +11,8 @@ from unittest.mock import patch
 
 import requests
 
-from src.ollama_client import _build_messages_and_version
 from run_prompt_experiment import run_prompt_experiment, write_experiment_reports
+from src.ollama_client import _build_messages_and_version
 
 
 class _FakeSpan:

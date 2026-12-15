@@ -7,13 +7,21 @@ from string import Template
 import sys
 import time
 
-import requests
 from packaging.version import InvalidVersion, Version
+import requests
 
-from src.evaluator import check_recommendation, find_framework
+from src.config import get_settings
+from src.evaluator import check_recommendation, extract_allowed_versions, find_framework
+from src.logging_config import get_logger
 
-OLLAMA_URL = "http://localhost:11434/api/chat"
-MODEL_NAME = "qwen2.5-coder:3b"
+logger = get_logger(__name__)
+
+_INITIAL_SETTINGS = get_settings()
+_INITIAL_OLLAMA_URL = _INITIAL_SETTINGS.ollama_url
+_INITIAL_MODEL_NAME = _INITIAL_SETTINGS.ollama_model
+
+OLLAMA_URL = _INITIAL_OLLAMA_URL
+MODEL_NAME = _INITIAL_MODEL_NAME
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 PROMPTS_DIR = PROJECT_ROOT / "prompts"
 SYSTEM_PROMPT_FILE = "recommendation_system.txt"
@@ -305,10 +313,26 @@ def _extract_stream_content_and_usage(response):
     return content, usage, completion_start_time
 
 
+def _resolve_ollama_url():
+    """Return active Ollama URL, honoring module monkeypatches or live env overrides."""
+    if OLLAMA_URL != _INITIAL_OLLAMA_URL:
+        return OLLAMA_URL
+    return get_settings().ollama_url
+
+
+def _resolve_model_name():
+    """Return active Ollama model name, honoring module monkeypatches or live env overrides."""
+    if MODEL_NAME != _INITIAL_MODEL_NAME:
+        return MODEL_NAME
+    return get_settings().ollama_model
+
+
 def _request_ollama_with_usage(messages, timeout):
     """Send a streaming chat request to Ollama and return (content, usage_details, completion_start_time)."""
+    ollama_url = _resolve_ollama_url()
+    model_name = _resolve_model_name()
     payload = {
-        "model": MODEL_NAME,
+        "model": model_name,
         "messages": messages,
         "format": RESPONSE_SCHEMA,
         "stream": True,
@@ -319,7 +343,7 @@ def _request_ollama_with_usage(messages, timeout):
 
     try:
         response = requests.post(
-            OLLAMA_URL,
+            ollama_url,
             json=payload,
             stream=True,
             timeout=timeout
@@ -328,9 +352,17 @@ def _request_ollama_with_usage(messages, timeout):
     except requests.HTTPError as exc:
         status = exc.response.status_code if exc.response is not None else "unknown"
         body = exc.response.text[:300] if exc.response is not None else ""
+        logger.error(
+            "Ollama HTTP error",
+            extra={"status_code": status, "ollama_url": ollama_url, "model": model_name},
+        )
         raise RuntimeError(f"Ollama HTTP {status} error: {body}") from exc
     except requests.RequestException as exc:
-        raise RuntimeError(f"Failed to communicate with Ollama at {OLLAMA_URL}: {exc}") from exc
+        logger.error(
+            "Ollama communication failed",
+            extra={"ollama_url": ollama_url, "model": model_name, "error": str(exc)},
+        )
+        raise RuntimeError(f"Failed to communicate with Ollama at {ollama_url}: {exc}") from exc
 
     return _extract_stream_content_and_usage(response)
 
@@ -379,20 +411,24 @@ def generate_recommendation_with_metrics(
         component,
         current_version,
         allowed_versions=None,
-        timeout=180,
-        max_retries=1,
+        timeout=None,
+        max_retries=None,
         include_policy_context=True,
         prompt_client=None,
         prompt_variant=None,
 ):
     """Generate a validated recommendation along with attempt, retry, TTFT, and token metrics."""
+    settings = get_settings()
+    effective_timeout = settings.ollama_timeout_s if timeout is None else timeout
+    effective_max_retries = settings.ollama_max_retries if max_retries is None else max_retries
+
     _validate_inputs(
         component,
         current_version,
         allowed_versions,
         include_policy_context=include_policy_context,
     )
-    if max_retries < 0:
+    if effective_max_retries < 0:
         raise ValueError("max_retries must be non-negative.")
 
     messages, prompt_version = _build_messages_and_version(
@@ -413,12 +449,15 @@ def generate_recommendation_with_metrics(
     first_completion_start_time = None
     attempt_history = []
 
-    for attempt in range(max_retries + 1):
+    for attempt in range(effective_max_retries + 1):
         attempts += 1
         attempt_start = time.perf_counter()
         attempt_messages = list(messages)
         try:
-            content, usage, completion_start_time = _request_ollama_with_usage(messages, timeout=timeout)
+            content, usage, completion_start_time = _request_ollama_with_usage(
+                messages,
+                timeout=effective_timeout,
+            )
         except Exception as exc:
             attempt_history.append({
                 "attempt": attempts,
@@ -491,8 +530,17 @@ def generate_recommendation_with_metrics(
                 "usage_details": usage,
                 "error": str(exc),
             })
-            if attempt == max_retries:
+            if attempt == effective_max_retries:
                 break
+            logger.warning(
+                "Ollama recommendation validation failed; retrying",
+                extra={
+                    "component": component,
+                    "attempt": attempts,
+                    "max_retries": effective_max_retries,
+                    "error": str(exc),
+                },
+            )
             messages.append({"role": "assistant", "content": content})
             messages.append({
                 "role": "user",
@@ -504,7 +552,7 @@ def generate_recommendation_with_metrics(
             })
 
     err = ValueError(
-        f"Model failed to produce a valid recommendation after {max_retries + 1} attempt(s): {last_error}"
+        f"Model failed to produce a valid recommendation after {effective_max_retries + 1} attempt(s): {last_error}"
     )
     err.metrics = _build_metrics(
         attempts,
@@ -523,8 +571,8 @@ def generate_recommendation(
         component,
         current_version,
         allowed_versions=None,
-        timeout=180,
-        max_retries=1,
+        timeout=None,
+        max_retries=None,
         include_policy_context=True,
 ):
     """Generate and structurally validate a version recommendation."""
@@ -544,19 +592,14 @@ def resolve_allowed_versions(component):
     if not framework:
         raise ValueError(f"Framework {component!r} is not defined in standards.json.")
 
-    version_policy = framework.get("versionPolicy", {})
-    allowed = (
-        version_policy.get("allowedVersions")
-        or version_policy.get("approvedVersions")
-        or []
-    )
+    allowed = extract_allowed_versions(framework)
     if not allowed:
         raise ValueError(f"No allowed versions configured for {framework_key!r} in standards.json.")
 
     return framework_key, allowed
 
 
-def recommend_and_evaluate(component, current_version, timeout=180, max_retries=1):
+def recommend_and_evaluate(component, current_version, timeout=None, max_retries=None):
     """Resolve policy from standards.json, generate LLM recommendation, and evaluate it."""
     framework_key, allowed_versions = resolve_allowed_versions(component)
     recommendation = generate_recommendation(

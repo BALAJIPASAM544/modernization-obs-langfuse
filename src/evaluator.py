@@ -2,25 +2,19 @@
 # evaluator.py
 import json
 import re
-from pathlib import Path
 
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.version import InvalidVersion, Version
 
+from src.config import SECRET_PATTERNS, get_settings
+
 EVALUATOR_VERSION = "1.1.0"
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-STANDARDS_PATH = PROJECT_ROOT / "config" / "standards.json"
+STANDARDS_PATH = get_settings().standards_path
 
 with STANDARDS_PATH.open(encoding="utf-8") as f:
     STANDARDS = json.load(f)
 
 CODE_FIELDS = ("code", "snippet", "patch", "diff", "changes")
-SECRET_PATTERNS = (
-    re.compile(r"AKIA[0-9A-Z]{16}"),
-    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
-    re.compile(r"\bsk-[A-Za-z0-9]{20,}\b"),
-    re.compile(r"(?i)\b(api_key|secret|password|token)\s*[:=]\s*['\"][^'\"]{6,}['\"]"),
-)
 CODE_RULE_CHECKS = (
     (
         "REACT-002",
@@ -144,13 +138,56 @@ def get_applicable_rules(framework_key, framework):
     return rules
 
 
-def _get_unknown_status(framework=None):
+def extract_allowed_versions(framework):
+    """Extract valid target version ranges from a resolved framework policy."""
+    if not isinstance(framework, dict):
+        return []
+    version_policy = framework.get("versionPolicy")
+    if not isinstance(version_policy, dict):
+        return []
+    raw_allowed = (
+        version_policy.get("allowedVersions")
+        or version_policy.get("approvedVersions")
+        or []
+    )
+    if not isinstance(raw_allowed, list) or not raw_allowed:
+        return []
+    if not all(is_valid_policy_entry(entry) for entry in raw_allowed):
+        return []
+    return [entry.strip() for entry in raw_allowed]
+
+
+def get_unknown_policy_status(framework=None):
     """Determine fail-closed status for unknown frameworks/versions from standards."""
     if isinstance(framework, dict):
         vp_unknown = framework.get("versionPolicy", {}).get("unknownVersionResult")
         if vp_unknown:
             return vp_unknown
     return STANDARDS.get("enforcement", {}).get("onUnknownPolicyOrVersion", "needs_review")
+
+
+_get_unknown_status = get_unknown_policy_status
+
+
+def get_governance_metadata():
+    """Return concise, filterable governance metadata from standards.json and evaluator."""
+    policy_pack = STANDARDS.get("policyPack", {})
+    enforcement = STANDARDS.get("enforcement", {})
+    advisory_only = bool(
+        enforcement.get("automatedChecksAreAdvisoryUntilApproved", False)
+        or policy_pack.get("approvalRequiredBeforeEnforcement", False)
+    )
+    meta = {
+        "evaluator_version": EVALUATOR_VERSION,
+        "advisory_only": advisory_only,
+    }
+    if policy_pack.get("id"):
+        meta["policy_pack_id"] = str(policy_pack["id"])
+    if policy_pack.get("status"):
+        meta["policy_pack_status"] = str(policy_pack["status"])
+    if STANDARDS.get("schemaVersion"):
+        meta["policy_schema_version"] = str(STANDARDS["schemaVersion"])
+    return meta
 
 
 def _build_audit_metadata(framework_key=None, framework=None, rule_ids=None, evidence=None):
